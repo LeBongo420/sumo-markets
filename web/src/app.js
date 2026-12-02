@@ -71,7 +71,7 @@ function resolverLine(m) {
   const a = m.account;
   const who = shortKey(a.resolver);
   const role = a.resolver.equals(a.creator) ? " (the market creator)" : "";
-  return `Resolver: ${who}${role}. They post the result and can also have a stake.`;
+  return `Resolver: ${who}${role}. They post the result and can also have a stake. You are trusting them to report the result honestly.`;
 }
 // The category is stored as a "[World]"-style tag at the front of the on-chain question; show it as a word chip.
 function qHtml(full) {

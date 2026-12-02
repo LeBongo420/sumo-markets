@@ -104,7 +104,7 @@ check("deck count says 3 open markets", /3 open markets/.test(await page.$eval("
 const cardText = await page.$eval("#topcard", (e) => e.innerText);
 check("card shows close time, split and pot", /Closes in/.test(cardText) && /YES/.test(cardText) && /NO/.test(cardText) && /Pot:/.test(cardText));
 check("card has a category chip with a word label (Crypto)", (await page.$eval("#topcard .cat", (e) => e.textContent)) === "Crypto");
-check("card names the resolver as the creator and says they can have a stake", /Resolver: /.test(cardText) && /the market creator/.test(cardText) && /can also have a stake/.test(cardText));
+check("card names the resolver as the creator, says they can have a stake, and says you are trusting them", /Resolver: /.test(cardText) && /the market creator/.test(cardText) && /can also have a stake/.test(cardText) && /You are trusting them to report the result honestly\./.test(cardText));
 const css = (sel, prop) => page.$eval(sel, (e, pr) => getComputedStyle(e)[pr], prop);
 check("palette: page background #0F172A", (await css("body", "backgroundColor")) === "rgb(15, 23, 42)");
 check("palette: card #1E293B and text #F8FAFC", (await css("#topcard", "backgroundColor")) === "rgb(30, 41, 59)" && (await css("#topcard", "color")) === "rgb(248, 250, 252)");
@@ -118,7 +118,7 @@ await waitSheet(page, true);
 check("swiping with no wallet connects it first, then opens the stake sheet", (await page.evaluate(() => window.__connects)) === 1);
 check("sheet says YES with the question", /Stake on YES/.test(await page.$eval("#sheet-title", (e) => e.textContent)) && (await page.$eval("#sheet-question", (e) => e.textContent)) === "CRYPTO: " + plain[2]);
 const sheetRes = await page.$eval("#sheet-resolver", (e) => e.textContent);
-check("stake pop-up names the resolver and that they can have a stake", /Resolver: /.test(sheetRes) && /the market creator/.test(sheetRes) && /can also have a stake/.test(sheetRes), sheetRes);
+check("stake pop-up names the resolver, says they can have a stake, and says you are trusting them", /Resolver: /.test(sheetRes) && /the market creator/.test(sheetRes) && /can also have a stake/.test(sheetRes) && /You are trusting them to report the result honestly\./.test(sheetRes), sheetRes);
 await page.keyboard.press("Escape");
 await waitSheet(page, false);
 await sleep(400);
@@ -200,7 +200,7 @@ check("Skip button skips", (await topQ(page)) === plain[0]);
 await page.click("#tab-markets");
 const listHtml = await page.$eval("#list", (e) => e.innerText);
 check("Markets tab still lists every market with stake buttons", /Stake YES/.test(listHtml) && /Stake NO/.test(listHtml) && listHtml.includes(plain[2]) && /Your stake: ▼ NO 0\.25/.test(listHtml));
-check("Markets tab names the resolver and that they can have a stake", /Resolver: /.test(listHtml) && /the market creator/.test(listHtml) && /can also have a stake/.test(listHtml));
+check("Markets tab names the resolver, says they can have a stake, and says you are trusting them", /Resolver: /.test(listHtml) && /the market creator/.test(listHtml) && /can also have a stake/.test(listHtml) && /You are trusting them to report the result honestly\./.test(listHtml));
 // Fee reserve: an amount that fits the wallet but not the 0.01 SOL keep-back must be refused.
 const mkStake = await page.$eval("button[data-act=stake]", (b) => b.dataset.m);
 const lamports = BigInt(await conn.getBalance(user.publicKey));
