@@ -22,7 +22,9 @@ Everything in this repository was written during the hackathon, starting 2 Decem
   plus the refund path for markets nobody resolves;
 - its tests (`tests/`, and Rust unit tests for the payout maths), plus a browser test of the swipe
   deck (`tests/ui/`);
-- the web app (`web/`): a swipe deck with a stake pop-up, a market list, and create, resolve and claim.
+- the web app (`web/`): a swipe deck with a stake pop-up, a market list, create (with example topics),
+  resolve and claim. Colours: background `#0F172A`, card `#1E293B`, text `#F8FAFC`, YES `#38BDF8`,
+  NO `#FBBF24`, skip `#94A3B8`.
 
 The same author also made the free-to-mine **$SUMO** test token ([sumofrog](https://github.com/LeBongo420/sumofrog)),
 which existed before the hackathon. It isn't used for staking here: the program takes any SPL token,
@@ -33,16 +35,22 @@ and the live app stakes devnet SOL. This project doesn't touch the sumofrog prog
 1. **Create.** A creator writes a question (up to 140 characters), a close time and a resolver
    (themselves by default, or any other wallet), and how long the resolver has to post a result
    (1 minute to 30 days after close).
-2. **Swipe and stake.** The Swipe tab shows one open market at a time: question, close time, YES/NO split
+2. **Topics.** The Create tab has a list of **example questions** for the demo (world events, the US
+   economy and politics, and crypto and stocks in the headlines). Pick one and it prefills the question,
+   a category, the close time and a suggested source for the resolver. They're curated examples, not a
+   live news feed, and their dates and price levels are illustrative, so check them before creating.
+   The category is stored as a tag at the front of the question (for example `[US] Will ...`) and the
+   deck shows it as a word chip: World, US, Crypto, Markets or Other.
+3. **Swipe and stake.** The Swipe tab shows one open market at a time: question, close time, YES/NO split
    and pot. Drag the card (mouse or touch), press the buttons, or use the arrow keys:
    **right = YES, left = NO, up = skip** (skipped markets come back at the end of the deck).
    After a left or right swipe a pop-up asks how much to stake, with quick amounts (0.01, 0.05, 0.1,
    Max), a custom amount, your balance, **Confirm** (your wallet signs on devnet) and **Cancel** (back
    to the same card). The card shows a labelled stamp while you drag (▲ YES, ▼ NO, SKIP), and each one
    has its own border style, so it doesn't depend on colour alone.
-3. **Resolve.** After close and before the resolve-by deadline, only the resolver can post
+4. **Resolve.** After close and before the resolve-by deadline, only the resolver can post
    YES, NO or Void (Markets tab).
-4. **Claim.** Winners claim `their winning stake × whole pot ÷ winning side's total`, rounded down so
+5. **Claim.** Winners claim `their winning stake × whole pot ÷ winning side's total`, rounded down so
    the vault can never be short. Void markets, a "win" for a side nobody backed, and markets not
    resolved by the deadline all refund every stake exactly. Claiming pays out as plain SOL.
 
@@ -133,10 +141,10 @@ If you use your own program ID, update `declare_id!` in `lib.rs`, `Anchor.toml` 
   vault/mint must be the market's own;
 - **real SOL**: wrap, stake, resolve, claim and unwrap, ending with the winner holding plain SOL.
 
-`tests/ui/swipe-test.mjs` drives the real page in headless Chrome against a local chain (37 checks):
+`tests/ui/swipe-test.mjs` drives the real page in headless Chrome against a local chain (47 checks):
 mouse drag, touch drag, arrow keys and buttons; the YES, NO and SKIP stamps while dragging; the stake
 pop-up (balance, chips, custom amount, validation, Confirm signing a real stake, Cancel returning to the
-same card); skipped cards coming back round; and the list, create, resolve and claim tabs.
+same card); skipped cards coming back round; the palette, the category chips, creating a market from an example question, and the list, create, resolve and claim tabs.
 
 ## Limits (it's a hackathon demo)
 

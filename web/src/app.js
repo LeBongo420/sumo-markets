@@ -9,6 +9,7 @@ import {
   createCloseAccountInstruction,
 } from "@solana/spl-token";
 import idl from "../idl.json";
+import { CATEGORIES, EXAMPLES, tagged, parseQuestion } from "./examples.mjs";
 
 const CFG = window.SUMO_MARKETS_CONFIG;
 const PROGRAM_ID = new PublicKey(CFG.programId);
@@ -59,6 +60,11 @@ function until(ts) {
   const h = Math.floor(s / 3600); s %= 3600;
   const m = Math.floor(s / 60); s %= 60;
   return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : m ? `${m}m ${s}s` : `${s}s`;
+}
+// The category is stored as a "[World]"-style tag at the front of the on-chain question; show it as a word chip.
+function qHtml(full) {
+  const { cat, text } = parseQuestion(full);
+  return { chip: `<span class="cat">${esc(cat)}</span>`, text: esc(text) };
 }
 function esc(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -237,7 +243,7 @@ function card(m) {
     }
   }
   return `<article class="market ${st.key}">
-    <h3>${esc(a.question)}</h3>
+    <h3>${qHtml(a.question).chip}${qHtml(a.question).text}</h3>
     <p class="status">${esc(st.label)}</p>
     <div class="bar" role="img" aria-label="YES ${pct(yes, pot)} percent, NO ${pct(no, pot)} percent">
       <div class="y" style="width:${pct(yes, pot)}%"></div></div>
@@ -309,11 +315,13 @@ async function doClaim(k) {
 }
 async function doCreate(ev) {
   ev.preventDefault();
-  const q = $("question").value.trim();
+  const text = $("question").value.trim();
+  const q = text ? tagged($("category").value, text) : "";
   const mult = { minutes: 60, hours: 3600, days: 86400 }[$("close-unit").value];
   const closeIn = Math.round(Number($("close-in").value) * mult);
   const windowSecs = Math.round(Number($("window").value) * 3600);
   if (!q) return toast("Write a question first", "error");
+  if (q.length > 140) return toast(`That question is ${q.length - 140} characters too long (140 max, including the [${$("category").value}] tag)`, "error");
   if (!(closeIn >= 60)) return toast("Staking must stay open for at least 1 minute", "error");
   let resolver = wallet.publicKey;
   if ($("resolver").value.trim()) {
@@ -327,6 +335,35 @@ async function doCreate(ev) {
       .accountsPartial({ creator: wallet.publicKey, market, mint: MINT, vault: vaultPda(market) })
       .rpc());
   $("question").value = "";
+  $("example").value = "";
+  $("example-note").hidden = true;
+  updateQlen();
+}
+// ---- example topics: prefill the form (demo examples, not a news feed) ----
+function updateQlen() {
+  const t = $("question").value.trim();
+  $("qlen").textContent = `${t ? tagged($("category").value, t).length : 0}/140 (with the category tag)`;
+}
+function initExamples() {
+  $("category").innerHTML = CATEGORIES.map((c) => `<option>${c}</option>`).join("");
+  const now = Date.now();
+  const usable = EXAMPLES.map((e, i) => ({ ...e, i, hoursLeft: (Date.parse(e.closeAt) - now) / 3600000 })).filter((e) => e.hoursLeft >= 1);
+  $("example").innerHTML = `<option value="">Pick an example to start from…</option>` +
+    CATEGORIES.filter((c) => usable.some((e) => e.cat === c)).map((c) =>
+      `<optgroup label="${c}">${usable.filter((e) => e.cat === c).map((e) => `<option value="${e.i}">${esc(e.q)}</option>`).join("")}</optgroup>`).join("");
+  $("example").addEventListener("change", () => {
+    const e = EXAMPLES[Number($("example").value)];
+    if (!e) { $("example-note").hidden = true; return; }
+    const hours = Math.max(1, Math.floor((Date.parse(e.closeAt) - Date.now()) / 3600000)); // round down: never close after the event
+    $("question").value = e.q;
+    $("category").value = e.cat;
+    $("close-in").value = hours; $("close-unit").value = "hours";
+    $("window").value = e.resolveHours;
+    $("example-note").hidden = false;
+    $("example-note").innerHTML = `<strong>Example for the demo.</strong> Check the latest facts and adjust the date or price level before creating. Suggested source for the resolver: ${esc(e.source)}.`;
+    updateQlen();
+  });
+  $("category").addEventListener("change", updateQlen);
 }
 
 // ---------- swipe deck ----------
@@ -354,7 +391,8 @@ function deckCardHtml(m, role) {
     <div class="stamp no" aria-hidden="true">▼ NO</div>
     <div class="stamp skip" aria-hidden="true">SKIP ↑</div>
     <p class="muted small">Closes in <strong class="closes" data-ts="${a.closeTs.toNumber()}">${until(a.closeTs.toNumber())}</strong> · ${esc(when(a.closeTs.toNumber()))}</p>
-    <h3 class="q">${esc(a.question)}</h3>
+    <span class="cat">${esc(parseQuestion(a.question).cat)}</span>
+    <h3 class="q">${esc(parseQuestion(a.question).text)}</h3>
     <div class="bar" role="img" aria-label="YES ${pct(yes, pot)} percent, NO ${pct(no, pot)} percent"><div class="y" style="width:${pct(yes, pot)}%"></div></div>
     <div class="pools"><span>▲ YES ${pct(yes, pot)}%</span><span>▼ NO ${pct(no, pot)}%</span></div>
     <p class="pot">Pot: <strong>${fmt(pot)} ${CFG.symbol}</strong>${pot === 0n ? ' <span class="muted small">(no stakes yet, be the first)</span>' : ` <span class="muted small">(YES ${fmt(yes)} · NO ${fmt(no)})</span>`}</p>
@@ -476,7 +514,7 @@ async function openSheet() {
   const sheet = $("sheet");
   $("sheet-card").className = "sheet-card " + pendingStake.dir;
   $("sheet-title").textContent = `${d.sym} Stake on ${d.word}`;
-  $("sheet-question").textContent = m.account.question;
+  { const pq = parseQuestion(m.account.question); $("sheet-question").textContent = `${pq.cat.toUpperCase()}: ${pq.text}`; }
   $("sheet-custom").value = "";
   $("sheet-error").textContent = "";
   $("sheet-balance").textContent = "Checking your balance…";
@@ -580,7 +618,8 @@ $("connect").addEventListener("click", () => (wallet ? disconnect() : connect().
 $("create").addEventListener("submit", doCreate);
 $("refresh").addEventListener("click", refresh);
 $("refresh2").addEventListener("click", refresh);
-$("question").addEventListener("input", () => ($("qlen").textContent = `${$("question").value.trim().length}/140`));
+$("question").addEventListener("input", updateQlen);
+initExamples();
 setInterval(() => {
   if (markets.length && tab === "markets") render();
   document.querySelectorAll(".closes").forEach((e) => (e.textContent = until(Number(e.dataset.ts))));

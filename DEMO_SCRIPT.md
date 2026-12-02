@@ -1,7 +1,8 @@
 # SUMO Markets: 3-minute demo script
 
 Read the **Say** lines out loud while you screen-record. **Do** lines are what to click or drag.
-Before you start: Phantom on **Devnet** with about 1 devnet SOL (free from faucet.solana.com), a
+Before you start: create 3 or 4 markets from the example topics (Create tab) so the deck has cards, with
+Phantom on **Devnet** with about 1 devnet SOL (free from faucet.solana.com), a
 second wallet (or a friend's) with a little devnet SOL, and the live page open. If you can, record on
 a phone-sized window, because the swipe feels best that way.
 
@@ -15,7 +16,7 @@ minutes (and a second one that closes later). The first will be closed and ready
 **Do:** Show the Swipe tab with a card on screen.
 
 **Say:** "This is SUMO Markets: prediction markets on Solana that work like a dating app. Each card
-is a YES or NO question. You swipe right for yes, left for no, and up to skip. It runs on devnet, and
+is a YES or NO question about what's happening in the world, in the US, and in the markets. You swipe right for yes, left for no, and up to skip. It runs on devnet, and
 devnet SOL has no monetary value, so no real money is involved."
 
 ### 0:20 - 0:40 · Connect
@@ -26,12 +27,15 @@ devnet SOL has no monetary value, so no real money is involved."
 
 ### 0:40 - 1:00 · Create a market
 
-**Do:** Open the **Create** tab. Type a question, for example *"Will the next Solana slot take longer
-than 400 milliseconds?"*. Set it to close in a few minutes. Click **Create market**, approve.
+**Do:** Open the **Create** tab. Under "Start from an example topic" pick one, for example the Fed
+interest-rate question, so the category, question and close time fill in. (For the market you will
+resolve on camera, instead type a short question and set it to close in a few minutes.) Click
+**Create market**, approve.
 
-**Say:** "Anyone can make a market. I write the question, pick when staking closes and who resolves
-it. If the resolver never posts a result, everyone gets their stake back automatically, so funds
-can't get stuck."
+**Say:** "Anyone can make a market. There's a list of example topics from the headlines, world
+events, the US economy and what's moving in crypto and stocks, and each card gets a category label.
+I pick when staking closes and who resolves it. If the resolver never posts a result, everyone gets
+their stake back automatically, so funds can't get stuck."
 
 ### 1:00 - 1:50 · Swipe and stake
 
