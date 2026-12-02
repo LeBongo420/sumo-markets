@@ -10,6 +10,9 @@ everyone gets their stake back automatically.
 
 Built for the Solana Foundation **Perps & Prediction Markets** hackathon (December 2026).
 
+**Live page (devnet):** https://lebongo420.github.io/sumo-markets/ ·
+**Code:** https://github.com/LeBongo420/sumo-markets
+
 ## What was built during the hackathon
 
 Everything in this repository was written during the hackathon, starting 2 December 2026:
@@ -78,6 +81,9 @@ npm test                    # 11 integration tests on an in-process LiteSVM (no 
 cargo test --manifest-path programs/sumo_markets/Cargo.toml   # payout maths unit tests
 npm run build:web           # bundles web/src/app.js into web/app.js
 ```
+
+The live page is the `web/` folder, served by GitHub Pages through
+`.github/workflows/pages.yml` (`web/app.js` is committed, so there's no build step on GitHub).
 
 Run the web app locally (wallet extensions don't work on `file://` pages):
 
