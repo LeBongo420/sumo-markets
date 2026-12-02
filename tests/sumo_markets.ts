@@ -13,6 +13,10 @@ import {
   MINT_SIZE,
   createInitializeMint2Instruction,
   createAssociatedTokenAccountInstruction,
+  createAssociatedTokenAccountIdempotentInstruction,
+  createSyncNativeInstruction,
+  createCloseAccountInstruction,
+  NATIVE_MINT,
   createMintToInstruction,
   getAssociatedTokenAddressSync,
   AccountLayout,
@@ -357,6 +361,76 @@ describe("sumo_markets", () => {
     );
     await claim(market, alice);
     expect(balance(alice.ata)).to.equal(10n * SUMO);
+  });
+
+
+  it("stakes real SOL (wrapped as wSOL): wrap, stake, resolve, claim, unwrap", async () => {
+    // The program works with any SPL mint, so the native SOL mint needs no program change.
+    // The page wraps the exact stake into wSOL in the same transaction, and unwraps on claim.
+    if (!svm.getAccount(NATIVE_MINT)) {
+      const data = Buffer.alloc(MINT_SIZE);
+      data.writeUInt32LE(0, 0); // no mint authority
+      data.writeUInt8(9, 44); // decimals
+      data.writeUInt8(1, 45); // initialised
+      svm.setAccount(NATIVE_MINT, { lamports: 1_461_600, data, owner: TOKEN_PROGRAM_ID, executable: false });
+    }
+    const id = nextId++;
+    const market = marketPda(creator.publicKey, id);
+    const vault = vaultPda(market);
+    const close = now() + 3600;
+    await program.methods
+      .createMarket(new BN(id), "Will SOL stay above $100 this week?", new BN(close), new BN(close + 86400), creator.publicKey)
+      .accountsPartial({ creator: creator.publicKey, market, mint: NATIVE_MINT, vault })
+      .signers([creator])
+      .rpc();
+
+    const LAMPORTS = BigInt(LAMPORTS_PER_SOL);
+    const wrapAndStake = async (u: Keypair, side: number, lamports: bigint) => {
+      const ata = getAssociatedTokenAddressSync(NATIVE_MINT, u.publicKey);
+      await program.methods
+        .stake(side, new BN(lamports.toString()))
+        .accountsPartial({
+          user: u.publicKey, market, mint: NATIVE_MINT, vault, userToken: ata,
+          position: positionPda(market, u.publicKey),
+        })
+        .preInstructions([
+          createAssociatedTokenAccountIdempotentInstruction(u.publicKey, ata, u.publicKey, NATIVE_MINT),
+          SystemProgram.transfer({ fromPubkey: u.publicKey, toPubkey: ata, lamports }),
+          createSyncNativeInstruction(ata),
+        ])
+        .signers([u])
+        .rpc();
+      svm.expireBlockhash();
+      return ata;
+    };
+    const alice = Keypair.generate(), bob = Keypair.generate();
+    for (const k of [alice, bob]) svm.airdrop(k.publicKey, 10n * LAMPORTS);
+    const aliceStart = svm.getBalance(alice.publicKey)!;
+    const aliceAta = await wrapAndStake(alice, YES, 300_000_000n); // 0.3 SOL
+    await wrapAndStake(bob, NO, 100_000_000n); // 0.1 SOL
+    expect(balance(vault)).to.equal(400_000_000n);
+    expect(svm.getBalance(vault)! >= 400_000_000n).to.equal(true);
+
+    warpTo(close);
+    await resolve(market, creator, YES);
+    const bobAta = getAssociatedTokenAddressSync(NATIVE_MINT, bob.publicKey);
+    await expectFail(
+      program.methods.claim().accountsPartial({ user: bob.publicKey, market, mint: NATIVE_MINT, vault, userToken: bobAta, position: positionPda(market, bob.publicKey) })
+        .postInstructions([createCloseAccountInstruction(bobAta, bob.publicKey, bob.publicKey)]).signers([bob]).rpc(),
+      "NothingToClaim"
+    );
+    await program.methods
+      .claim()
+      .accountsPartial({ user: alice.publicKey, market, mint: NATIVE_MINT, vault, userToken: aliceAta, position: positionPda(market, alice.publicKey) })
+      .postInstructions([createCloseAccountInstruction(aliceAta, alice.publicKey, alice.publicKey)])
+      .signers([alice])
+      .rpc();
+    svm.expireBlockhash();
+    // Alice put in 0.3 SOL and got the 0.4 SOL pot back as plain SOL (the wSOL account is gone).
+    expect(svm.getAccount(aliceAta)).to.equal(null);
+    const gained = svm.getBalance(alice.publicKey)! - aliceStart;
+    expect(gained > 95_000_000n && gained < 100_000_000n, `alice net ${gained}`).to.equal(true); // +0.1 SOL less the small position rent
+    expect(balance(vault)).to.equal(0n);
   });
 
   it("stake rejects a vault or mint that isn't the market's", async () => {

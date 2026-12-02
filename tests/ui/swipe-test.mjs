@@ -1,0 +1,234 @@
+// Browser test for the swipe deck: mouse, keyboard, buttons and touch, on a throwaway local chain.
+// Run it with scripts/test-ui.sh (starts and stops the local validator). Needs Google Chrome.
+import { createRequire } from "module";
+import os from "os";
+import path from "path";
+import { fileURLToPath } from "url";
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const require = createRequire(path.join(ROOT, "package.json"));
+const anchor = require("@coral-xyz/anchor");
+const web3 = require("@solana/web3.js");
+const spl = require("@solana/spl-token");
+import nacl from "tweetnacl";
+import puppeteer from "puppeteer-core";
+import fs from "fs";
+import { spawn } from "child_process";
+
+const RPC = "http://127.0.0.1:18899";
+const OUT = process.env.SHOTS_DIR || path.join(ROOT, "tests/ui/out");
+const SITE = fs.mkdtempSync(path.join(os.tmpdir(), "sumo-markets-site-"));
+const CHROME = process.env.CHROME || "/usr/bin/google-chrome";
+fs.mkdirSync(OUT, { recursive: true });
+const conn = new web3.Connection(RPC, "confirmed");
+const { Keypair, LAMPORTS_PER_SOL, PublicKey } = web3;
+const idl = JSON.parse(fs.readFileSync(path.join(ROOT, "target/idl/sumo_markets.json"), "utf8"));
+const PID = new PublicKey(idl.address);
+
+let results = [];
+const check = (name, ok, extra = "") => { results.push(ok); console.log((ok ? "PASS " : "FAIL ") + name + (extra ? "  [" + extra + "]" : "")); };
+
+// ---------- chain setup ----------
+const admin = Keypair.generate(), creator = Keypair.generate(), user = Keypair.generate();
+for (const k of [admin, creator, user]) await conn.confirmTransaction(await conn.requestAirdrop(k.publicKey, 5 * LAMPORTS_PER_SOL), "confirmed");
+const mint = spl.NATIVE_MINT; // stakes are native SOL, wrapped as wSOL in each transaction
+const prog = new anchor.Program(idl, new anchor.AnchorProvider(conn, new anchor.Wallet(creator), { commitment: "confirmed" }));
+const pda = (seeds) => PublicKey.findProgramAddressSync(seeds, PID)[0];
+const mk = (id) => pda([Buffer.from("market"), creator.publicKey.toBuffer(), new anchor.BN(id).toArrayLike(Buffer, "le", 8)]);
+const questions = ["Will the next SUMO block be found within 60 seconds?", "Will it rain in London on Saturday?", "Will 100 wallets mine SUMO by the end of December?"];
+const markets = [];
+for (let i = 0; i < questions.length; i++) {
+  const id = (Date.now() % 1000000000) + i, m = mk(id), close = Math.floor(Date.now() / 1000) + 3600 * (i + 1);
+  await prog.methods.createMarket(new anchor.BN(id), questions[i], new anchor.BN(close), new anchor.BN(close + 86400), creator.publicKey)
+    .accountsPartial({ creator: creator.publicKey, market: m, mint, vault: pda([Buffer.from("vault"), m.toBuffer()]) }).rpc();
+  markets.push(m);
+  await new Promise((r) => setTimeout(r, 1100)); // distinct created_ts so the deck order is stable
+}
+// give market 0 (the oldest) some stakes so the pot shows
+const creatorAta = spl.getAssociatedTokenAddressSync(mint, creator.publicKey);
+await prog.methods.stake(1, new anchor.BN(30_000_000)).accountsPartial({ user: creator.publicKey, market: markets[0], mint, vault: pda([Buffer.from("vault"), markets[0].toBuffer()]), userToken: creatorAta, position: pda([Buffer.from("position"), markets[0].toBuffer(), creator.publicKey.toBuffer()]) })
+  .preInstructions([spl.createAssociatedTokenAccountIdempotentInstruction(creator.publicKey, creatorAta, creator.publicKey, mint), web3.SystemProgram.transfer({ fromPubkey: creator.publicKey, toPubkey: creatorAta, lamports: 30_000_000 }), spl.createSyncNativeInstruction(creatorAta)]).rpc();
+console.log("chain ready: 3 open markets");
+// deck order is newest first: [Q3, Q2, Q1]
+const marketQ3 = markets[2];
+
+// ---------- site copy pointed at the local chain ----------
+fs.cpSync(path.join(ROOT, "web"), SITE, { recursive: true });
+let cfg = fs.readFileSync(path.join(SITE, "config.js"), "utf8").replace(/rpcUrl: "[^"]+"/, `rpcUrl: "${RPC}"`).replace(/mint: "[^"]+"/, `mint: "${mint.toBase58()}"`).replace(/cluster: "devnet"/, 'cluster: "custom"');
+fs.writeFileSync(path.join(SITE, "config.js"), cfg);
+const srv = spawn("python3", ["-m", "http.server", "18080", "--bind", "127.0.0.1", "-d", SITE], { stdio: "ignore" });
+await new Promise((r) => setTimeout(r, 800));
+
+const browser = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ["--no-sandbox"] });
+const pageErrors = [];
+async function newPage(opts = {}) {
+  const page = await browser.newPage();
+  if (opts.mobile) await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+  else await page.setViewport({ width: 1100, height: 900 });
+  page.on("pageerror", (e) => { pageErrors.push(e.message); console.log("PAGEERROR", e.message); });
+  page.on("dialog", (d) => d.accept());
+  await page.exposeFunction("__sign", (b64) => Buffer.from(nacl.sign.detached(Buffer.from(b64, "base64"), user.secretKey)).toString("base64"));
+  await page.exposeFunction("__pub", () => user.publicKey.toBase58());
+  await page.evaluateOnNewDocument(() => {
+    let pk = null;
+    window.__connects = 0;
+    const signOne = async (tx) => { const sig = await window.__sign(tx.serializeMessage().toString("base64")); tx.addSignature(tx.feePayer, Buffer.from(sig, "base64")); return tx; };
+    window.phantom = { solana: { isPhantom: true,
+      get publicKey() { return pk && { toString: () => pk }; },
+      async connect() { window.__connects++; pk = await window.__pub(); return { publicKey: this.publicKey }; },
+      async disconnect() { pk = null; }, signTransaction: signOne,
+      async signAllTransactions(txs) { for (const t of txs) await signOne(t); return txs; } } };
+  });
+  await page.goto("http://127.0.0.1:18080/index.html", { waitUntil: "networkidle0" });
+  return page;
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const topQ = (p) => p.$eval("#topcard .q", (e) => e.textContent).catch(() => null);
+const sheetOpen = (p) => p.$eval("#sheet", (e) => !e.hidden);
+const waitTop = (p, q) => p.waitForFunction((s) => document.querySelector("#topcard .q")?.textContent === s, { timeout: 15000 }, q);
+const waitSheet = (p, open = true) => p.waitForFunction((o) => !document.getElementById("sheet").hidden === o, { timeout: 15000 }, open);
+const stampOpacity = (p, n) => p.$eval(`#topcard .stamp.${n}`, (e) => Number(e.style.opacity || 0));
+const cardBox = async (p) => { const b = await p.$eval("#topcard", (e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; }); return b; };
+const onchain = async (m) => { const a = await prog.account.market.fetch(m); return { yes: BigInt("0x" + a.yesTotal.toString(16)), no: BigInt("0x" + a.noTotal.toString(16)) }; };
+
+// ================= DESKTOP: mouse, keyboard, buttons =================
+let page = await newPage();
+await page.waitForSelector("#topcard");
+check("deck shows newest market first", (await topQ(page)) === questions[2], await topQ(page));
+check("deck count says 3 open markets", /3 open markets/.test(await page.$eval("#deck-area", (e) => e.innerText)));
+const cardText = await page.$eval("#topcard", (e) => e.innerText);
+check("card shows close time, split and pot", /Closes in/.test(cardText) && /YES/.test(cardText) && /NO/.test(cardText) && /Pot:/.test(cardText));
+await page.screenshot({ path: `${OUT}/01-desktop-card.png` });
+
+// no wallet yet: swipe right should connect then open the sheet
+await page.keyboard.press("ArrowRight");
+await waitSheet(page, true);
+check("swiping with no wallet connects it first, then opens the stake sheet", (await page.evaluate(() => window.__connects)) === 1);
+check("sheet says YES with the question", /Stake on YES/.test(await page.$eval("#sheet-title", (e) => e.textContent)) && (await page.$eval("#sheet-question", (e) => e.textContent)) === questions[2]);
+await page.keyboard.press("Escape");
+await waitSheet(page, false);
+await sleep(400);
+check("Escape cancels and returns to the same card", (await topQ(page)) === questions[2] && (await page.$eval("#topcard", (e) => e.style.transform)) === "");
+
+// drag states with the mouse
+let b = await cardBox(page);
+const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+await page.mouse.move(cx, cy); await page.mouse.down();
+await page.mouse.move(cx + 40, cy + 4, { steps: 4 });
+await page.mouse.move(cx + 120, cy + 8, { steps: 6 });
+check("dragging right shows YES stamp, solid blue border class", (await stampOpacity(page, "yes")) > 0.8 && (await page.$eval("#topcard", (e) => e.classList.contains("drag-yes"))));
+await page.screenshot({ path: `${OUT}/02-desktop-drag-yes.png` });
+await page.mouse.move(cx - 120, cy + 8, { steps: 10 });
+check("dragging left shows NO stamp, dashed orange border class", (await stampOpacity(page, "no")) > 0.8 && (await stampOpacity(page, "yes")) === 0 && (await page.$eval("#topcard", (e) => e.classList.contains("drag-no"))));
+await page.screenshot({ path: `${OUT}/03-desktop-drag-no.png` });
+await page.mouse.move(cx, cy - 130, { steps: 10 });
+check("dragging up shows SKIP stamp, dotted border class", (await stampOpacity(page, "skip")) > 0.8 && (await page.$eval("#topcard", (e) => e.classList.contains("drag-skip"))));
+await page.screenshot({ path: `${OUT}/04-desktop-drag-skip.png` });
+await page.mouse.move(cx + 30, cy + 2, { steps: 5 }); // small drag, then let go: no commit
+await page.mouse.up();
+await sleep(400);
+check("a short drag springs back (no sheet, same card)", !(await sheetOpen(page)) && (await topQ(page)) === questions[2]);
+
+// mouse swipe right past the threshold opens the sheet
+await page.mouse.move(cx, cy); await page.mouse.down();
+await page.mouse.move(cx + 80, cy + 5, { steps: 5 }); await page.mouse.move(cx + 200, cy + 10, { steps: 8 }); await page.mouse.up();
+await waitSheet(page, true);
+check("mouse swipe right opens the YES stake sheet", /Stake on YES/.test(await page.$eval("#sheet-title", (e) => e.textContent)));
+await sleep(300);
+const bal = await page.$eval("#sheet-balance", (e) => e.innerText);
+check("sheet shows the SOL balance (5) and the fee reserve", /5 SOL/.test(bal) && /0\.01/.test(bal), bal.replace(/\n/g, " "));
+const chips = await page.$$eval("#sheet-chips .chip", (els) => els.map((e) => ({ t: e.textContent.trim(), d: e.disabled })));
+check("chips 10, 50, 100 and Max are there and enabled", chips.length === 4 && chips.every((c) => !c.d) && chips[0].t === "0.01" && chips[3].t.startsWith("Max"), JSON.stringify(chips.map((c) => c.t)));
+await page.click("#sheet-chips .chip:nth-child(1)");
+check("clicking the 0.01 chip fills the amount", (await page.$eval("#sheet-custom", (e) => e.value)) === "0.01");
+await page.screenshot({ path: `${OUT}/05-desktop-stake-sheet-yes.png` });
+await page.click("#sheet-cancel");
+await waitSheet(page, false); await sleep(400);
+check("Cancel returns to the same card, nothing staked", (await topQ(page)) === questions[2] && (await onchain(marketQ3)).yes === 0n);
+
+// keyboard: left = NO, validation, then confirm
+await page.keyboard.press("ArrowLeft");
+await waitSheet(page, true);
+check("ArrowLeft opens the NO stake sheet", /Stake on NO/.test(await page.$eval("#sheet-title", (e) => e.textContent)));
+await sleep(300);
+await page.type("#sheet-custom", "abc");
+check("bad amount shows an error and disables Confirm", (await page.$eval("#sheet-error", (e) => e.textContent)).length > 0 && (await page.$eval("#sheet-confirm", (e) => e.disabled)));
+await page.$eval("#sheet-custom", (e) => (e.value = "")); await page.type("#sheet-custom", "50");
+check("more than the balance is refused", /more than your balance/.test(await page.$eval("#sheet-error", (e) => e.textContent)) && (await page.$eval("#sheet-confirm", (e) => e.disabled)));
+await page.$eval("#sheet-custom", (e) => (e.value = "")); await page.type("#sheet-custom", "0.25");
+check("valid amount enables Confirm and shows a payout preview", !(await page.$eval("#sheet-confirm", (e) => e.disabled)) && /about/.test(await page.$eval("#sheet-preview", (e) => e.textContent)));
+await page.screenshot({ path: `${OUT}/06-desktop-stake-sheet-no.png` });
+await page.click("#sheet-confirm");
+await page.waitForFunction(() => /Stake NO done/.test(document.getElementById("toasts").innerText), { timeout: 30000 });
+const oc = await onchain(marketQ3);
+check("Confirm signs and stakes 0.25 SOL on NO on-chain", oc.no === 250_000_000n && oc.yes === 0n, `no=${oc.no}`);
+const vaultBal = await conn.getTokenAccountBalance(pda([Buffer.from("vault"), marketQ3.toBuffer()]));
+check("the SOL sits in the market vault (wSOL)", vaultBal.value.amount === "250000000", vaultBal.value.amount);
+const hdr = await page.$eval("#balance", (e) => e.textContent);
+check("header balance dropped by about the stake", /Your balance: 4\.7/.test(hdr), hdr);
+await sleep(500);
+check("staked card leaves the deck (2 left)", /2 open markets/.test(await page.$eval("#deck-area", (e) => e.innerText)) && (await topQ(page)) === questions[1]);
+
+// skip: up arrow sends the card to the back
+await page.keyboard.press("ArrowUp"); await sleep(700);
+check("ArrowUp skips (next card on top)", (await topQ(page)) === questions[0], await topQ(page));
+await page.keyboard.press("ArrowUp"); await sleep(700);
+check("skipped cards cycle back round", (await topQ(page)) === questions[1], await topQ(page));
+// buttons
+await page.click('[data-swipe="yes"]'); await waitSheet(page, true);
+check("YES button opens the YES sheet", /Stake on YES/.test(await page.$eval("#sheet-title", (e) => e.textContent)));
+await page.click("#sheet-cancel"); await waitSheet(page, false); await sleep(400);
+await page.click('[data-swipe="skip"]'); await sleep(700);
+check("Skip button skips", (await topQ(page)) === questions[0]);
+// tabs keep the old features
+await page.click("#tab-markets");
+const listHtml = await page.$eval("#list", (e) => e.innerText);
+check("Markets tab still lists every market with stake buttons", /Stake YES/.test(listHtml) && /Stake NO/.test(listHtml) && listHtml.includes(questions[2]) && /Your stake: ▼ NO 0\.25/.test(listHtml));
+await page.screenshot({ path: `${OUT}/07-desktop-markets-tab.png` });
+await page.click("#tab-create");
+check("Create tab shows the form when connected", !(await page.$eval("#create-form-wrap", (e) => e.hidden)));
+await page.click("#tab-swipe");
+await page.close();
+
+// ================= MOBILE: touch =================
+page = await newPage({ mobile: true });
+await page.click("#connect"); await page.waitForFunction(() => /Your balance/.test(document.body.innerText));
+await page.waitForSelector("#topcard");
+const cdp = await page.createCDPSession();
+const touch = async (type, x, y) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y, id: 1 }] });
+async function touchDrag(dx, dy, hold = false) {
+  const bx = await cardBox(page); const x0 = bx.x + bx.w / 2, y0 = bx.y + bx.h / 2;
+  await touch("touchStart", x0, y0);
+  for (let i = 1; i <= 10; i++) { await touch("touchMove", x0 + (dx * i) / 10, y0 + (dy * i) / 10); await sleep(15); }
+  if (hold) return { x0, y0 };
+  await touch("touchEnd");
+}
+await page.screenshot({ path: `${OUT}/08-mobile-card.png` });
+const q0 = await topQ(page);
+await touchDrag(110, 6, true);
+check("touch drag right shows YES stamp (no page scroll stealing it)", (await stampOpacity(page, "yes")) > 0.8);
+await page.screenshot({ path: `${OUT}/09-mobile-drag-yes.png` });
+await touch("touchEnd"); await waitSheet(page, true);
+check("touch swipe right opens the YES stake sheet", /Stake on YES/.test(await page.$eval("#sheet-title", (e) => e.textContent)));
+await page.waitForSelector("#sheet-chips .chip", { timeout: 10000 });
+await sleep(300);
+await page.tap("#sheet-chips .chip:nth-child(2)");
+check("tapping the 0.05 chip fills 0.05", (await page.$eval("#sheet-custom", (e) => e.value)) === "0.05");
+await page.screenshot({ path: `${OUT}/10-mobile-stake-sheet.png` });
+await page.tap("#sheet-cancel"); await waitSheet(page, false); await sleep(400);
+check("touch Cancel returns to the same card", (await topQ(page)) === q0);
+await touchDrag(-110, 6, true);
+check("touch drag left shows NO stamp", (await stampOpacity(page, "no")) > 0.8);
+await page.screenshot({ path: `${OUT}/11-mobile-drag-no.png` });
+await touch("touchEnd"); await waitSheet(page, true);
+check("touch swipe left opens the NO sheet", /Stake on NO/.test(await page.$eval("#sheet-title", (e) => e.textContent)));
+await page.tap("#sheet-cancel"); await waitSheet(page, false); await sleep(400);
+await touchDrag(4, -120, true);
+check("touch drag up shows SKIP stamp", (await stampOpacity(page, "skip")) > 0.8);
+await page.screenshot({ path: `${OUT}/12-mobile-drag-skip.png` });
+await touch("touchEnd"); await sleep(700);
+check("touch swipe up skips to the next card", (await topQ(page)) !== q0, await topQ(page));
+await page.close();
+
+console.log(`\n${results.filter(Boolean).length}/${results.length} checks passed; page errors: ${pageErrors.length}`);
+await browser.close(); srv.kill(); fs.rmSync(SITE, { recursive: true, force: true });
+process.exit(results.every(Boolean) && pageErrors.length === 0 ? 0 : 1);

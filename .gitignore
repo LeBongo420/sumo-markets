@@ -16,3 +16,4 @@ dist/
 *.log
 *.csv
 data/
+tests/ui/out/

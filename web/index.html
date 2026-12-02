@@ -2,7 +2,7 @@
 <html lang="en-GB">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>SUMO Markets · devnet prediction markets</title>
   <link rel="stylesheet" href="style.css">
 </head>
@@ -10,52 +10,90 @@
   <header>
     <div>
       <h1>SUMO Markets</h1>
-      <p class="tag">Back YES or NO with test $SUMO. Winners split the pot.</p>
+      <p class="tag">Swipe right for YES, left for NO. Winners split the pot.</p>
     </div>
     <div class="right">
       <button id="connect">Connect wallet</button>
       <p id="balance" class="small"></p>
     </div>
   </header>
-  <p class="banner">Solana <strong>devnet</strong> only. Test $SUMO has <strong>no monetary value</strong>. Set your wallet to Devnet. No real money is used anywhere.</p>
+  <p class="banner">Solana <strong>devnet</strong> only. Stakes are <strong>devnet SOL</strong>, which has <strong>no monetary value</strong>. Set your wallet to Devnet. No real money is used anywhere.</p>
+
+  <nav class="tabs" role="tablist" aria-label="Views">
+    <button id="tab-swipe" role="tab" aria-selected="true" data-tab="swipe">Swipe</button>
+    <button id="tab-markets" role="tab" aria-selected="false" data-tab="markets">Markets</button>
+    <button id="tab-create" role="tab" aria-selected="false" data-tab="create">Create</button>
+  </nav>
 
   <main>
-    <section id="create-card" class="card" hidden>
-      <h2>Create a market</h2>
-      <form id="create">
-        <label>Question <span id="qlen" class="muted small">0/140</span>
-          <input id="question" maxlength="140" placeholder="Will the next $SUMO block be found within 60 seconds?" required></label>
-        <div class="grid">
-          <label>Staking closes in
-            <span class="row"><input id="close-in" type="number" min="1" value="10" required>
-            <select id="close-unit"><option>minutes</option><option selected>hours</option><option>days</option></select></span></label>
-          <label>Resolver has (hours) to post the result
-            <input id="window" type="number" min="0.02" max="720" step="any" value="24" required></label>
-        </div>
-        <label>Resolver address (blank = you)
-          <input id="resolver" placeholder="Your wallet"></label>
-        <p class="muted small">If the resolver doesn't post a result in time, everyone can claim their stake back.</p>
-        <button type="submit">Create market</button>
-      </form>
+    <section id="view-swipe" role="tabpanel" aria-labelledby="tab-swipe">
+      <div id="deck-area"><p class="muted center">Loading markets from devnet…</p></div>
+      <div id="deck-buttons" class="deck-buttons" hidden>
+        <button class="no big" data-swipe="no" aria-label="Swipe left: stake NO">◀ ▼ NO</button>
+        <button class="skip big" data-swipe="skip" aria-label="Swipe up: skip this market">▲ Skip</button>
+        <button class="yes big" data-swipe="yes" aria-label="Swipe right: stake YES">YES ▲ ▶</button>
+      </div>
+      <p class="muted small center hint">Drag the card, or use the buttons or the arrow keys: <strong>← NO</strong> · <strong>→ YES</strong> · <strong>↑ skip</strong>. After a left or right swipe you choose how much to stake.</p>
     </section>
 
-    <section>
-      <div class="row between"><h2>Markets</h2><button id="refresh" class="ghost">↻ Refresh</button></div>
+    <section id="view-markets" role="tabpanel" aria-labelledby="tab-markets" hidden>
+      <div class="row between"><h2>All markets</h2><button id="refresh" class="ghost">↻ Refresh</button></div>
       <div id="list"></div>
+    </section>
+
+    <section id="view-create" role="tabpanel" aria-labelledby="tab-create" hidden>
+      <div id="create-connect" class="card"><h2>Create a market</h2><p class="muted">Connect a wallet (top right) to create a market.</p></div>
+      <div id="create-form-wrap" class="card" hidden>
+        <h2>Create a market</h2>
+        <form id="create">
+          <label>Question <span id="qlen" class="muted small">0/140</span>
+            <input id="question" maxlength="140" placeholder="Will the next Solana slot be found in under 400ms?" required></label>
+          <div class="grid">
+            <label>Staking closes in
+              <span class="row"><input id="close-in" type="number" min="1" value="10" required>
+              <select id="close-unit"><option>minutes</option><option selected>hours</option><option>days</option></select></span></label>
+            <label>Resolver has (hours) to post the result
+              <input id="window" type="number" min="0.02" max="720" step="any" value="24" required></label>
+          </div>
+          <label>Resolver address (blank = you)
+            <input id="resolver" placeholder="Your wallet"></label>
+          <p class="muted small">If the resolver doesn't post a result in time, everyone can claim their stake back.</p>
+          <button type="submit">Create market</button>
+        </form>
+      </div>
     </section>
 
     <section class="card how">
       <h2>How it works</h2>
       <ol>
         <li>Anyone creates a YES/NO question with a close time and a resolver.</li>
-        <li>People stake test $SUMO on ▲ YES or ▼ NO until it closes. Stakes sit in a vault the program controls, not a person.</li>
-        <li>The resolver posts the result. Winners claim the whole pot, split by how much they staked.</li>
+        <li>Swipe through open markets: right = ▲ YES, left = ▼ NO, up = skip. Pick an amount of devnet SOL and confirm in your wallet. Stakes sit in a vault the program controls, not a person.</li>
+        <li>The resolver posts the result. Winners claim the whole pot, split by how much they staked (claim in the Markets tab).</li>
         <li>If no result is posted in time, or the market is voided, everyone gets their stake back.</li>
       </ol>
     </section>
   </main>
+
+  <div id="sheet" class="sheet" hidden>
+    <div id="sheet-card" class="sheet-card" role="dialog" aria-modal="true" aria-labelledby="sheet-title" tabindex="-1">
+      <h2 id="sheet-title">Stake</h2>
+      <p id="sheet-question" class="sheet-q"></p>
+      <p id="sheet-balance" class="small"></p>
+      <div id="sheet-chips" class="chips"></div>
+      <label for="sheet-custom">Or enter an amount of SOL
+        <input id="sheet-custom" inputmode="decimal" autocomplete="off" placeholder="e.g. 0.05"></label>
+      <p id="sheet-error" class="error small" role="alert"></p>
+      <p id="sheet-preview" class="small"></p>
+      <div class="row sheet-actions">
+        <button id="sheet-cancel" class="ghost" type="button">Cancel</button>
+        <button id="sheet-confirm" class="confirm" type="button" disabled>Confirm stake</button>
+      </div>
+      <p class="muted small">Your wallet will ask you to sign on devnet. Devnet SOL only, no real money.</p>
+    </div>
+  </div>
   <div id="toasts" aria-live="polite"></div>
-  <footer class="muted small">Built for the Solana Perps &amp; Prediction Markets hackathon · Devnet only · Test $SUMO has no monetary value</footer>
+  <footer class="muted small">Built for the Solana Perps &amp; Prediction Markets hackathon · Devnet only · Devnet SOL has no monetary value<br>
+    <button id="refresh2" class="ghost small" type="button">↻ Refresh markets</button></footer>
   <script src="config.js"></script>
   <script src="app.js"></script>
 </body>

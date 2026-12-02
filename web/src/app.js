@@ -1,10 +1,12 @@
 // SUMO Markets web page: connect a devnet wallet, list markets, stake, resolve, claim.
-// Devnet only. Test $SUMO has no monetary value.
+// Devnet only. Stakes are devnet SOL (wrapped as wSOL inside each transaction), which has no monetary value.
 import { AnchorProvider, BN, Program } from "@coral-xyz/anchor";
-import { Connection, PublicKey, Transaction } from "@solana/web3.js";
+import { Connection, PublicKey, SystemProgram } from "@solana/web3.js";
 import {
   getAssociatedTokenAddressSync,
   createAssociatedTokenAccountIdempotentInstruction,
+  createSyncNativeInstruction,
+  createCloseAccountInstruction,
 } from "@solana/spl-token";
 import idl from "../idl.json";
 
@@ -24,12 +26,18 @@ let wallet = null; // { provider, publicKey }
 let program = new Program({ ...idl, address: CFG.programId }, new AnchorProvider(conn, readOnlyWallet, {}));
 let markets = [];
 let positions = new Map(); // market pubkey -> position
+let tab = "swipe";
+let lastBalance = null; // base units, or null when no wallet
+let loaded = false;
+const skipOrder = []; // market keys skipped this visit, oldest first (they come back at the end)
+const handled = new Set(); // market keys the user staked on this visit
 
 const $ = (id) => document.getElementById(id);
 const big = (bn) => BigInt("0x" + bn.toString(16)); // via hex: avoids a BN decimal-print quirk
 function fmt(base) {
   const whole = base / UNIT;
-  const frac = (base % UNIT).toString().padStart(CFG.decimals, "0").replace(/0+$/, "").slice(0, 4);
+  const frac = (base % UNIT).toString().padStart(CFG.decimals, "0").slice(0, 4).replace(/0+$/, "");
+  if (base > 0n && whole === 0n && !frac) return "<0.0001";
   return whole.toLocaleString("en-GB") + (frac ? "." + frac : "");
 }
 function parseAmount(text) {
@@ -65,7 +73,7 @@ function toast(msg, kind = "info", sig) {
 }
 function friendlyError(e) {
   const m = (e && (e.error?.errorMessage || e.message)) || String(e);
-  if (/insufficient funds/i.test(m) || /0x1\b/.test(m)) return "Not enough test $SUMO in this wallet";
+  if (/insufficient funds/i.test(m) || /0x1\b/.test(m)) return "Not enough devnet SOL in this wallet (a little extra is needed for fees)";
   if (/User rejected/i.test(m)) return "Cancelled in the wallet";
   if (/no record of a prior credit|AccountNotFound/i.test(m)) return "This wallet has no devnet SOL for fees. Get some from faucet.solana.com";
   return m.replace(/^AnchorError.*Error Message: /, "");
@@ -112,7 +120,7 @@ const positionPda = (market, user) =>
 
 // ---------- data ----------
 async function loadMarkets() {
-  // Only markets for test $SUMO: the mint sits after the 8-byte tag, creator and resolver.
+  // Only SOL markets (wrapped SOL mint): the mint sits after the 8-byte tag, creator and resolver.
   const all = await program.account.market.all([{ memcmp: { offset: 8 + 32 + 32, bytes: MINT.toBase58() } }]);
   markets = all.sort((a, b) => b.account.createdTs.toNumber() - a.account.createdTs.toNumber());
   positions = new Map();
@@ -122,16 +130,17 @@ async function loadMarkets() {
     markets.forEach((m, i) => infos[i] && positions.set(m.publicKey.toBase58(), infos[i]));
   }
 }
+// Stakes are native SOL: the page wraps the exact amount into wSOL inside the same transaction.
+const RESERVE = 10_000_000n; // 0.01 SOL kept back for fees and the small accounts a stake creates
 async function walletBalance() {
   if (!wallet) return null;
-  const ata = getAssociatedTokenAddressSync(MINT, wallet.publicKey);
   try {
-    const b = await conn.getTokenAccountBalance(ata);
-    return BigInt(b.value.amount);
+    return BigInt(await conn.getBalance(wallet.publicKey, "confirmed"));
   } catch {
     return 0n;
   }
 }
+const spendable = (total) => (total > RESERVE ? total - RESERVE : 0n);
 
 function status(m) {
   const now = Math.floor(Date.now() / 1000);
@@ -159,21 +168,34 @@ function pct(part, total) {
 // ---------- render ----------
 async function refresh() {
   $("connect").textContent = wallet ? `${wallet.name}: ${wallet.publicKey.toBase58().slice(0, 4)}…${wallet.publicKey.toBase58().slice(-4)} (disconnect)` : "Connect wallet";
-  $("create-card").hidden = !wallet;
-  $("list").innerHTML = `<p class="muted">Loading markets from devnet…</p>`;
+  $("create-form-wrap").hidden = !wallet;
+  $("create-connect").hidden = !!wallet;
+  if (!loaded) {
+    $("list").innerHTML = `<p class="muted">Loading markets from devnet…</p>`;
+    $("deck-area").innerHTML = `<p class="muted center">Loading markets from devnet…</p>`;
+  }
   try {
     await loadMarkets();
   } catch (e) {
-    $("list").innerHTML = `<p class="error">Couldn't load markets: ${esc(friendlyError(e))}</p>`;
+    const msg = `<p class="error">Couldn't load markets: ${esc(friendlyError(e))}</p>`;
+    $("list").innerHTML = msg;
+    $("deck-area").innerHTML = msg;
     return;
   }
-  const bal = await walletBalance();
-  $("balance").textContent = bal === null ? "" : `Your test balance: ${fmt(bal)} $${CFG.symbol}`;
+  loaded = true;
+  lastBalance = await walletBalance();
+  $("balance").textContent = lastBalance === null ? "" : `Your balance: ${fmt(lastBalance)} ${CFG.symbol}`;
   render();
+  renderDeck();
 }
 function render() {
+  const todo = markets.filter((m) => {
+    const st = status(m).key, p = positions.get(m.publicKey.toBase58());
+    return wallet && ((st !== "open" && owed(m, p) > 0n) || (st === "awaiting" && m.account.resolver.toBase58() === wallet.publicKey.toBase58()));
+  }).length;
+  $("tab-markets").textContent = todo ? `Markets (${todo} to act on)` : "Markets";
   if (!markets.length) {
-    $("list").innerHTML = `<p class="muted">No markets yet.${wallet ? " Create the first one above." : " Connect a wallet to create one."}</p>`;
+    $("list").innerHTML = `<p class="muted">No markets yet.${wallet ? " Create the first one in the Create tab." : " Connect a wallet to create one."}</p>`;
     return;
   }
   $("list").innerHTML = markets.map(card).join("");
@@ -189,7 +211,7 @@ function card(m) {
   let actions = "";
   if (wallet && st.key === "open") {
     actions += `<div class="row">
-      <input id="amt-${k}" inputmode="decimal" placeholder="Amount of $${CFG.symbol}" aria-label="Stake amount">
+      <input id="amt-${k}" inputmode="decimal" placeholder="Amount in ${CFG.symbol}" aria-label="Stake amount">
       <button class="yes" data-act="stake" data-side="1" data-m="${k}">▲ Stake YES</button>
       <button class="no" data-act="stake" data-side="2" data-m="${k}">▼ Stake NO</button></div>`;
   }
@@ -200,7 +222,7 @@ function card(m) {
       <button data-act="resolve" data-o="3" data-m="${k}">Void (refund all)</button></div>`;
   }
   if (wallet && due > 0n) {
-    actions += `<div class="row"><button class="claim" data-act="claim" data-m="${k}">Claim ${fmt(due)} $${CFG.symbol}</button></div>`;
+    actions += `<div class="row"><button class="claim" data-act="claim" data-m="${k}">Claim ${fmt(due)} ${CFG.symbol}</button></div>`;
   }
   let mine = "";
   if (p) {
@@ -219,7 +241,7 @@ function card(m) {
     <p class="status">${esc(st.label)}</p>
     <div class="bar" role="img" aria-label="YES ${pct(yes, pot)} percent, NO ${pct(no, pot)} percent">
       <div class="y" style="width:${pct(yes, pot)}%"></div></div>
-    <div class="pools"><span>▲ YES ${fmt(yes)} (${pct(yes, pot)}%)</span><span>Pot ${fmt(pot)} $${CFG.symbol}</span><span>▼ NO ${fmt(no)} (${pct(no, pot)}%)</span></div>
+    <div class="pools"><span>▲ YES ${fmt(yes)} (${pct(yes, pot)}%)</span><span>Pot ${fmt(pot)} ${CFG.symbol}</span><span>▼ NO ${fmt(no)} (${pct(no, pot)}%)</span></div>
     ${mine}${actions}
     <p class="muted small">Closes ${when(a.closeTs.toNumber())} · resolver ${a.resolver.toBase58().slice(0, 4)}…${a.resolver.toBase58().slice(-4)} ·
       <a target="_blank" rel="noopener" href="https://explorer.solana.com/address/${k}?cluster=${CFG.cluster}">on-chain account</a></p>
@@ -228,33 +250,44 @@ function card(m) {
 
 // ---------- actions ----------
 async function run(label, fn) {
-  let pending;
+  let pending, ok = false;
   try {
     pending = toast(label + "… approve it in your wallet", "info");
     const sig = await fn();
     pending.remove();
     toast(label + " done", "ok", sig);
+    ok = true;
   } catch (e) {
     console.error(e);
     pending?.remove();
     toast(label + " failed: " + friendlyError(e), "error");
   }
   await refresh();
+  return ok;
 }
 function marketByKey(k) {
   return markets.find((m) => m.publicKey.toBase58() === k);
 }
-async function doStake(k, side) {
-  const m = marketByKey(k);
-  const amount = parseAmount($("amt-" + k).value);
+function stakeTx(m, side, amount) {
   const user = wallet.publicKey;
-  await run(side === 1 ? "Stake YES" : "Stake NO", () =>
+  const ata = getAssociatedTokenAddressSync(MINT, user);
+  return run(side === 1 ? "Stake YES" : "Stake NO", () =>
     program.methods.stake(side, new BN(amount.toString()))
       .accountsPartial({
         user, market: m.publicKey, mint: MINT, vault: m.account.vault,
-        userToken: getAssociatedTokenAddressSync(MINT, user),
+        userToken: ata,
         position: positionPda(m.publicKey, user),
-      }).rpc());
+      })
+      // Wrap exactly the stake: make the wSOL account if needed, move the lamports in, sync.
+      .preInstructions([
+        createAssociatedTokenAccountIdempotentInstruction(user, ata, user, MINT),
+        SystemProgram.transfer({ fromPubkey: user, toPubkey: ata, lamports: amount }),
+        createSyncNativeInstruction(ata),
+      ])
+      .rpc());
+}
+async function doStake(k, side) {
+  await stakeTx(marketByKey(k), side, parseAmount($("amt-" + k).value));
 }
 async function doResolve(k, outcome) {
   const m = marketByKey(k);
@@ -270,6 +303,8 @@ async function doClaim(k) {
     program.methods.claim()
       .accountsPartial({ user, market: m.publicKey, mint: MINT, vault: m.account.vault, userToken: ata, position: positionPda(m.publicKey, user) })
       .preInstructions([createAssociatedTokenAccountIdempotentInstruction(user, ata, user, MINT)])
+      // Unwrap: closing the wSOL account sends its lamports straight back to the wallet as SOL.
+      .postInstructions([createCloseAccountInstruction(ata, user, user)])
       .rpc());
 }
 async function doCreate(ev) {
@@ -294,7 +329,227 @@ async function doCreate(ev) {
   $("question").value = "";
 }
 
+// ---------- swipe deck ----------
+const DIR = { yes: { side: 1, word: "YES", sym: "▲" }, no: { side: 2, word: "NO", sym: "▼" } };
+const THRESHOLD = 90; // px of drag that counts as a swipe
+let busy = false; // a card is flying out, the stake sheet is open or a transaction is running
+let pendingStake = null; // { key, side }
+
+function deckMarkets() {
+  const open = markets.filter((m) => status(m).key === "open" && !handled.has(m.publicKey.toBase58()));
+  const byKey = new Map(open.map((m) => [m.publicKey.toBase58(), m]));
+  const fresh = open.filter((m) => !skipOrder.includes(m.publicKey.toBase58()));
+  const back = skipOrder.filter((k) => byKey.has(k)).map((k) => byKey.get(k));
+  return [...fresh, ...back];
+}
+function deckCardHtml(m, role) {
+  const a = m.account, k = m.publicKey.toBase58();
+  const yes = big(a.yesTotal), no = big(a.noTotal), pot = yes + no;
+  const p = positions.get(k);
+  const mine = [];
+  if (p && big(p.yesAmount) > 0n) mine.push(`▲ YES ${fmt(big(p.yesAmount))}`);
+  if (p && big(p.noAmount) > 0n) mine.push(`▼ NO ${fmt(big(p.noAmount))}`);
+  return `<article class="swipe-card ${role}" data-m="${k}" ${role === "top" ? 'id="topcard" tabindex="0" aria-label="Market card. Arrow right stakes YES, arrow left stakes NO, arrow up skips."' : 'aria-hidden="true"'}>
+    <div class="stamp yes" aria-hidden="true">▲ YES</div>
+    <div class="stamp no" aria-hidden="true">▼ NO</div>
+    <div class="stamp skip" aria-hidden="true">SKIP ↑</div>
+    <p class="muted small">Closes in <strong class="closes" data-ts="${a.closeTs.toNumber()}">${until(a.closeTs.toNumber())}</strong> · ${esc(when(a.closeTs.toNumber()))}</p>
+    <h3 class="q">${esc(a.question)}</h3>
+    <div class="bar" role="img" aria-label="YES ${pct(yes, pot)} percent, NO ${pct(no, pot)} percent"><div class="y" style="width:${pct(yes, pot)}%"></div></div>
+    <div class="pools"><span>▲ YES ${pct(yes, pot)}%</span><span>▼ NO ${pct(no, pot)}%</span></div>
+    <p class="pot">Pot: <strong>${fmt(pot)} ${CFG.symbol}</strong>${pot === 0n ? ' <span class="muted small">(no stakes yet, be the first)</span>' : ` <span class="muted small">(YES ${fmt(yes)} · NO ${fmt(no)})</span>`}</p>
+    ${mine.length ? `<p class="mine">Your stake: ${mine.join(" · ")}</p>` : ""}
+    <p class="muted small">Resolver ${a.resolver.toBase58().slice(0, 4)}…${a.resolver.toBase58().slice(-4)}</p>
+  </article>`;
+}
+function renderDeck() {
+  if (busy) return; // don't rebuild under a card that is moving or a sheet that is open
+  const area = $("deck-area");
+  const deck = deckMarkets();
+  if (!deck.length) {
+    const anyOpen = markets.some((m) => status(m).key === "open");
+    area.innerHTML = `<div class="empty"><h3>${anyOpen ? "You're all caught up" : "No open markets right now"}</h3>
+      <p class="muted">${anyOpen ? "You've been through every open market." : "Be the first to ask a question."}</p>
+      <div class="row center">${skipOrder.length || handled.size ? '<button id="deck-reset">↺ Start the deck again</button>' : ""}
+      <button id="go-create">+ Create a market</button><button id="go-markets">See all markets</button></div></div>`;
+    $("deck-buttons").hidden = true;
+    return;
+  }
+  $("deck-buttons").hidden = false;
+  area.innerHTML = `<div class="deck">${deck[1] ? deckCardHtml(deck[1], "behind") : ""}${deckCardHtml(deck[0], "top")}</div>
+    <p class="muted small center deck-count">${deck.length} open market${deck.length === 1 ? "" : "s"}</p>`;
+  attachDrag($("topcard"));
+}
+function intent(dx, dy) {
+  // Which way is this drag pointing? null until it is clearly one of the three.
+  if (-dy > Math.abs(dx) && -dy > 30) return "skip";
+  if (Math.abs(dx) > 30 && Math.abs(dx) >= Math.abs(dy)) return dx > 0 ? "yes" : "no";
+  return null;
+}
+function paintDrag(card, dx, dy) {
+  const it = intent(dx, dy);
+  card.style.transform = `translate(${dx}px, ${Math.min(dy, 40)}px) rotate(${dx / 18}deg)`;
+  const strength = Math.min(1, Math.max(Math.abs(dx), -dy) / THRESHOLD);
+  for (const n of ["yes", "no", "skip"]) {
+    card.classList.toggle("drag-" + n, it === n);
+    card.querySelector(".stamp." + n).style.opacity = it === n ? String(0.35 + 0.65 * strength) : "0";
+  }
+  card.classList.toggle("committed", it !== null && strength >= 1);
+  return it;
+}
+function snapBack(card) {
+  card.style.transition = "transform .25s ease";
+  card.style.transform = "";
+  card.classList.remove("drag-yes", "drag-no", "drag-skip", "committed");
+  card.querySelectorAll(".stamp").forEach((e) => (e.style.opacity = "0"));
+}
+function attachDrag(card) {
+  let sx = 0, sy = 0, dx = 0, dy = 0, active = false;
+  card.addEventListener("pointerdown", (e) => {
+    if (busy || (e.pointerType === "mouse" && e.button !== 0)) return;
+    active = true; dx = dy = 0; sx = e.clientX; sy = e.clientY;
+    card.setPointerCapture(e.pointerId);
+    card.style.transition = "none";
+    card.classList.add("dragging");
+  });
+  card.addEventListener("pointermove", (e) => {
+    if (!active) return;
+    dx = e.clientX - sx; dy = e.clientY - sy;
+    paintDrag(card, dx, dy);
+  });
+  const end = () => {
+    if (!active) return;
+    active = false;
+    card.classList.remove("dragging");
+    const it = intent(dx, dy);
+    const far = Math.max(Math.abs(dx), -dy) >= THRESHOLD;
+    if (it && far) commit(it, card); else snapBack(card);
+  };
+  card.addEventListener("pointerup", end);
+  card.addEventListener("pointercancel", end);
+}
+function fly(card, dir) {
+  const off = { yes: [window.innerWidth * 0.55, 0, 14], no: [-window.innerWidth * 0.55, 0, -14], skip: [0, -window.innerHeight * 0.6, 0] }[dir];
+  card.style.transition = "transform .28s ease, opacity .28s ease";
+  card.style.transform = `translate(${off[0]}px, ${off[1]}px) rotate(${off[2]}deg)`;
+  card.classList.remove("drag-yes", "drag-no", "drag-skip");
+  card.classList.add("drag-" + dir, "committed");
+  card.querySelector(".stamp." + dir).style.opacity = "1";
+  if (dir === "skip") card.style.opacity = "0";
+  return new Promise((r) => setTimeout(r, 300));
+}
+async function commit(dir, card = $("topcard")) {
+  if (busy || !card) return;
+  busy = true;
+  const k = card.dataset.m;
+  await fly(card, dir);
+  if (dir === "skip") {
+    const i = skipOrder.indexOf(k);
+    if (i >= 0) skipOrder.splice(i, 1);
+    skipOrder.push(k);
+    busy = false;
+    if (deckMarkets().length === 1) toast("That's the only open market, so it stays here.", "info");
+    renderDeck();
+    return;
+  }
+  // YES or NO: make sure a wallet is connected, then ask how much.
+  if (!wallet) {
+    try { await connect(); } catch (e) { toast(friendlyError(e), "error"); }
+    if (!wallet) { busy = false; snapBack(card); return; }
+  }
+  pendingStake = { key: k, side: DIR[dir].side, dir };
+  await openSheet();
+}
+function cancelSheet() {
+  $("sheet").hidden = true;
+  pendingStake = null;
+  busy = false;
+  const card = $("topcard");
+  if (card) { card.style.opacity = ""; snapBack(card); }
+}
+
+// ---------- stake sheet ----------
+let sheetBalance = 0n;
+async function openSheet() {
+  const m = marketByKey(pendingStake.key);
+  const d = DIR[pendingStake.dir];
+  const sheet = $("sheet");
+  $("sheet-card").className = "sheet-card " + pendingStake.dir;
+  $("sheet-title").textContent = `${d.sym} Stake on ${d.word}`;
+  $("sheet-question").textContent = m.account.question;
+  $("sheet-custom").value = "";
+  $("sheet-error").textContent = "";
+  $("sheet-balance").textContent = "Checking your balance…";
+  sheet.hidden = false;
+  $("sheet-confirm").disabled = true;
+  const total = (await walletBalance()) ?? 0n;
+  lastBalance = total;
+  sheetBalance = spendable(total);
+  $("balance").textContent = `Your balance: ${fmt(total)} ${CFG.symbol}`;
+  $("sheet-balance").innerHTML = `Your balance: <strong>${fmt(total)} ${CFG.symbol}</strong> · you can stake up to <strong>${fmt(sheetBalance)}</strong> (${fmt(RESERVE)} stays back for fees)` +
+    (sheetBalance === 0n ? `<br><span class="error">You need devnet SOL to stake. Get some free at faucet.solana.com, then try again.</span>` : "");
+  const chips = [["0.01", 10_000_000n], ["0.05", 50_000_000n], ["0.1", 100_000_000n]].map(([label, v]) => ({ label, v }));
+  chips.push({ label: "Max", v: sheetBalance });
+  $("sheet-chips").innerHTML = chips.map((c, i) =>
+    `<button type="button" class="chip" data-v="${c.v}" aria-pressed="false" ${c.v > sheetBalance || c.v === 0n ? "disabled" : ""}>${c.label}${c.label === "Max" ? ` (${fmt(c.v)})` : ""}</button>`).join("");
+  updateSheet();
+  $("sheet-card").focus();
+}
+function sheetAmount() {
+  const t = $("sheet-custom").value.trim();
+  if (!t) return null;
+  try { return parseAmount(t); } catch (e) { return e; }
+}
+function updateSheet() {
+  const m = marketByKey(pendingStake.key);
+  const d = DIR[pendingStake.dir];
+  const amt = sheetAmount();
+  const err = $("sheet-error"), prev = $("sheet-preview"), ok = $("sheet-confirm");
+  err.textContent = ""; prev.textContent = ""; ok.disabled = true;
+  document.querySelectorAll("#sheet-chips .chip").forEach((c) => c.setAttribute("aria-pressed", String(typeof amt === "bigint" && BigInt(c.dataset.v) === amt)));
+  if (amt === null) return;
+  if (typeof amt !== "bigint") { err.textContent = amt.message; return; }
+  if (amt > sheetBalance) { err.textContent = `That's more than your balance (${fmt(sheetBalance)} ${CFG.symbol})`; return; }
+  ok.disabled = false;
+  const a = m.account, p = positions.get(pendingStake.key);
+  const yes = big(a.yesTotal), no = big(a.noTotal);
+  const sideTotal = (d.side === 1 ? yes : no) + amt;
+  const myTotal = (p ? big(d.side === 1 ? p.yesAmount : p.noAmount) : 0n) + amt;
+  const win = (myTotal * (yes + no + amt)) / sideTotal;
+  prev.innerHTML = `If <strong>${d.word}</strong> wins you'd get about <strong>${fmt(win)} ${CFG.symbol}</strong> back at today's pools. If it loses, this stake goes to the other side.`;
+}
+async function confirmSheet() {
+  const amt = sheetAmount();
+  if (typeof amt !== "bigint" || amt > sheetBalance) return;
+  const { key, side } = pendingStake;
+  const m = marketByKey(key);
+  $("sheet").hidden = true;
+  pendingStake = null;
+  const ok = await stakeTx(m, side, amt); // refreshes the page data when it finishes
+  if (ok) handled.add(key);
+  busy = false;
+  renderDeck();
+}
+
+// ---------- tabs and wiring ----------
+function setTab(t) {
+  tab = t;
+  for (const name of ["swipe", "markets", "create"]) {
+    $("view-" + name).hidden = name !== t;
+    $("tab-" + name).setAttribute("aria-selected", String(name === t));
+  }
+  if (t === "swipe") renderDeck();
+}
 document.addEventListener("click", (ev) => {
+  const t = ev.target.closest("[data-tab]");
+  if (t) return setTab(t.dataset.tab);
+  if (ev.target.id === "go-create") return setTab("create");
+  if (ev.target.id === "go-markets") return setTab("markets");
+  if (ev.target.id === "deck-reset") { skipOrder.length = 0; handled.clear(); return renderDeck(); }
+  const db = ev.target.closest("[data-swipe]");
+  if (db) return commit(db.dataset.swipe);
+  const chip = ev.target.closest("#sheet-chips .chip");
+  if (chip && !chip.disabled) { $("sheet-custom").value = fmtPlain(BigInt(chip.dataset.v)); return updateSheet(); }
   const b = ev.target.closest("button[data-act]");
   if (!b) return;
   const k = b.dataset.m;
@@ -302,9 +557,33 @@ document.addEventListener("click", (ev) => {
   if (b.dataset.act === "resolve") doResolve(k, Number(b.dataset.o));
   if (b.dataset.act === "claim") doClaim(k);
 });
+function fmtPlain(base) {
+  const frac = (base % UNIT).toString().padStart(CFG.decimals, "0").replace(/0+$/, "");
+  return (base / UNIT).toString() + (frac ? "." + frac : "");
+}
+document.addEventListener("keydown", (ev) => {
+  if (pendingStake) {
+    if (ev.key === "Escape") cancelSheet();
+    return;
+  }
+  if (tab !== "swipe" || busy) return;
+  if (/^(INPUT|SELECT|TEXTAREA)$/.test(ev.target.tagName)) return;
+  const dir = { ArrowLeft: "no", ArrowRight: "yes", ArrowUp: "skip" }[ev.key];
+  if (dir && $("topcard")) { ev.preventDefault(); commit(dir); }
+});
+$("sheet-custom").addEventListener("input", updateSheet);
+$("sheet-custom").addEventListener("keydown", (ev) => { if (ev.key === "Enter" && !$("sheet-confirm").disabled) confirmSheet(); });
+$("sheet-confirm").addEventListener("click", confirmSheet);
+$("sheet-cancel").addEventListener("click", cancelSheet);
+$("sheet").addEventListener("click", (ev) => { if (ev.target.id === "sheet") cancelSheet(); });
 $("connect").addEventListener("click", () => (wallet ? disconnect() : connect().catch((e) => toast(friendlyError(e), "error"))));
 $("create").addEventListener("submit", doCreate);
 $("refresh").addEventListener("click", refresh);
+$("refresh2").addEventListener("click", refresh);
 $("question").addEventListener("input", () => ($("qlen").textContent = `${$("question").value.trim().length}/140`));
-setInterval(() => markets.length && render(), 1000 * 15);
+setInterval(() => {
+  if (markets.length && tab === "markets") render();
+  document.querySelectorAll(".closes").forEach((e) => (e.textContent = until(Number(e.dataset.ts))));
+}, 15000);
+setTab("swipe");
 refresh();
