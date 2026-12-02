@@ -1,0 +1,18 @@
+# never commit keys or secrets
+.keys/
+*keypair*.json
+**/*wallet*.json
+id.json
+.env
+.env.*
+!.env.example
+*.pem
+# build / deps
+.anchor/
+target/
+node_modules/
+test-ledger/
+dist/
+*.log
+*.csv
+data/

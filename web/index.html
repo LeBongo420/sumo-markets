@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SUMO Markets · devnet prediction markets</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <div>
+      <h1>SUMO Markets</h1>
+      <p class="tag">Back YES or NO with test $SUMO. Winners split the pot.</p>
+    </div>
+    <div class="right">
+      <button id="connect">Connect wallet</button>
+      <p id="balance" class="small"></p>
+    </div>
+  </header>
+  <p class="banner">Solana <strong>devnet</strong> only. Test $SUMO has <strong>no monetary value</strong>. Set your wallet to Devnet. No real money is used anywhere.</p>
+
+  <main>
+    <section id="create-card" class="card" hidden>
+      <h2>Create a market</h2>
+      <form id="create">
+        <label>Question <span id="qlen" class="muted small">0/140</span>
+          <input id="question" maxlength="140" placeholder="Will the next $SUMO block be found within 60 seconds?" required></label>
+        <div class="grid">
+          <label>Staking closes in
+            <span class="row"><input id="close-in" type="number" min="1" value="10" required>
+            <select id="close-unit"><option>minutes</option><option selected>hours</option><option>days</option></select></span></label>
+          <label>Resolver has (hours) to post the result
+            <input id="window" type="number" min="0.02" max="720" step="any" value="24" required></label>
+        </div>
+        <label>Resolver address (blank = you)
+          <input id="resolver" placeholder="Your wallet"></label>
+        <p class="muted small">If the resolver doesn't post a result in time, everyone can claim their stake back.</p>
+        <button type="submit">Create market</button>
+      </form>
+    </section>
+
+    <section>
+      <div class="row between"><h2>Markets</h2><button id="refresh" class="ghost">↻ Refresh</button></div>
+      <div id="list"></div>
+    </section>
+
+    <section class="card how">
+      <h2>How it works</h2>
+      <ol>
+        <li>Anyone creates a YES/NO question with a close time and a resolver.</li>
+        <li>People stake test $SUMO on ▲ YES or ▼ NO until it closes. Stakes sit in a vault the program controls, not a person.</li>
+        <li>The resolver posts the result. Winners claim the whole pot, split by how much they staked.</li>
+        <li>If no result is posted in time, or the market is voided, everyone gets their stake back.</li>
+      </ol>
+    </section>
+  </main>
+  <div id="toasts" aria-live="polite"></div>
+  <footer class="muted small">Built for the Solana Perps &amp; Prediction Markets hackathon · Devnet only · Test $SUMO has no monetary value</footer>
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
