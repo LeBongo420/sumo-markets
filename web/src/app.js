@@ -1,15 +1,16 @@
 // SUMO Markets web page: connect a devnet wallet, list markets, stake, resolve, claim.
 // Devnet only. Stakes are devnet SOL (wrapped as wSOL inside each transaction), which has no monetary value.
 import { AnchorProvider, BN, Program } from "@coral-xyz/anchor";
-import { Connection, PublicKey, SystemProgram } from "@solana/web3.js";
+import { Connection, PublicKey } from "@solana/web3.js";
 import {
   getAssociatedTokenAddressSync,
   createAssociatedTokenAccountIdempotentInstruction,
-  createSyncNativeInstruction,
-  createCloseAccountInstruction,
+  getMinimumBalanceForRentExemptAccount,
 } from "@solana/spl-token";
 import idl from "../idl.json";
 import { CATEGORIES, EXAMPLES, tagged, parseQuestion } from "./examples.mjs";
+import { QUESTION_LIMIT, RESERVE, utf8Bytes, spendable, stakeOverReserve } from "./money.mjs";
+import { isWsol, wrapStakeIxs, throwawayClaimPlan } from "./wsol.mjs";
 
 const CFG = window.SUMO_MARKETS_CONFIG;
 const PROGRAM_ID = new PublicKey(CFG.programId);
@@ -60,6 +61,17 @@ function until(ts) {
   const h = Math.floor(s / 3600); s %= 3600;
   const m = Math.floor(s / 60); s %= 60;
   return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : m ? `${m}m ${s}s` : `${s}s`;
+}
+function shortKey(pk) {
+  const s = typeof pk === "string" ? pk : pk.toBase58();
+  return `${s.slice(0, 4)}…${s.slice(-4)}`;
+}
+// Who can post the result, and that they may also have a stake. No program change: this is display only.
+function resolverLine(m) {
+  const a = m.account;
+  const who = shortKey(a.resolver);
+  const role = a.resolver.equals(a.creator) ? " (the market creator)" : "";
+  return `Resolver: ${who}${role}. They post the result and can also have a stake.`;
 }
 // The category is stored as a "[World]"-style tag at the front of the on-chain question; show it as a word chip.
 function qHtml(full) {
@@ -137,7 +149,6 @@ async function loadMarkets() {
   }
 }
 // Stakes are native SOL: the page wraps the exact amount into wSOL inside the same transaction.
-const RESERVE = 10_000_000n; // 0.01 SOL kept back for fees and the small accounts a stake creates
 async function walletBalance() {
   if (!wallet) return null;
   try {
@@ -146,8 +157,6 @@ async function walletBalance() {
     return 0n;
   }
 }
-const spendable = (total) => (total > RESERVE ? total - RESERVE : 0n);
-
 function status(m) {
   const now = Math.floor(Date.now() / 1000);
   const a = m.account;
@@ -249,7 +258,7 @@ function card(m) {
       <div class="y" style="width:${pct(yes, pot)}%"></div></div>
     <div class="pools"><span>▲ YES ${fmt(yes)} (${pct(yes, pot)}%)</span><span>Pot ${fmt(pot)} ${CFG.symbol}</span><span>▼ NO ${fmt(no)} (${pct(no, pot)}%)</span></div>
     ${mine}${actions}
-    <p class="muted small">Closes ${when(a.closeTs.toNumber())} · resolver ${a.resolver.toBase58().slice(0, 4)}…${a.resolver.toBase58().slice(-4)} ·
+    <p class="muted small">Closes ${when(a.closeTs.toNumber())} · ${esc(resolverLine(m))} ·
       <a target="_blank" rel="noopener" href="https://explorer.solana.com/address/${k}?cluster=${CFG.cluster}">on-chain account</a></p>
   </article>`;
 }
@@ -276,24 +285,28 @@ function marketByKey(k) {
 }
 function stakeTx(m, side, amount) {
   const user = wallet.publicKey;
-  const ata = getAssociatedTokenAddressSync(MINT, user);
+  const mint = m.account.mint;
+  const { ata, ixs } = wrapStakeIxs(user, amount, mint);
   return run(side === 1 ? "Stake YES" : "Stake NO", () =>
     program.methods.stake(side, new BN(amount.toString()))
       .accountsPartial({
-        user, market: m.publicKey, mint: MINT, vault: m.account.vault,
+        user, market: m.publicKey, mint, vault: m.account.vault,
         userToken: ata,
         position: positionPda(m.publicKey, user),
       })
-      // Wrap exactly the stake: make the wSOL account if needed, move the lamports in, sync.
-      .preInstructions([
-        createAssociatedTokenAccountIdempotentInstruction(user, ata, user, MINT),
-        SystemProgram.transfer({ fromPubkey: user, toPubkey: ata, lamports: amount }),
-        createSyncNativeInstruction(ata),
-      ])
+      // Wrap exactly the stake into the user's standard wSOL account (then the program moves it to the vault).
+      .preInstructions(ixs)
       .rpc());
 }
 async function doStake(k, side) {
-  await stakeTx(marketByKey(k), side, parseAmount($("amt-" + k).value));
+  const amount = parseAmount($("amt-" + k).value);
+  const total = (await walletBalance()) ?? 0n;
+  const over = stakeOverReserve(amount, total);
+  if (over) {
+    toast(`Keep at least ${fmt(over.reserve)} ${CFG.symbol} for fees. You can stake up to ${fmt(over.cap)}.`, "error");
+    return;
+  }
+  await stakeTx(marketByKey(k), side, amount);
 }
 async function doResolve(k, outcome) {
   const m = marketByKey(k);
@@ -304,13 +317,32 @@ async function doResolve(k, outcome) {
 async function doClaim(k) {
   const m = marketByKey(k);
   const user = wallet.publicKey;
-  const ata = getAssociatedTokenAddressSync(MINT, user);
+  const mint = m.account.mint;
+  if (isWsol(mint)) {
+    // Claim into a fresh throwaway wSOL account and close it, so winnings arrive as plain SOL
+    // and the user's standard wSOL account (and any balance already in it) is left alone.
+    const rent = await getMinimumBalanceForRentExemptAccount(conn);
+    const plan = throwawayClaimPlan(user, mint, rent);
+    await run("Claim", () =>
+      program.methods.claim()
+        .accountsPartial({
+          user, market: m.publicKey, mint, vault: m.account.vault,
+          userToken: plan.tokenAccount, position: positionPda(m.publicKey, user),
+        })
+        .preInstructions(plan.pre)
+        .postInstructions(plan.post)
+        .signers(plan.signers)
+        .rpc());
+    return;
+  }
+  const ata = getAssociatedTokenAddressSync(mint, user);
   await run("Claim", () =>
     program.methods.claim()
-      .accountsPartial({ user, market: m.publicKey, mint: MINT, vault: m.account.vault, userToken: ata, position: positionPda(m.publicKey, user) })
-      .preInstructions([createAssociatedTokenAccountIdempotentInstruction(user, ata, user, MINT)])
-      // Unwrap: closing the wSOL account sends its lamports straight back to the wallet as SOL.
-      .postInstructions([createCloseAccountInstruction(ata, user, user)])
+      .accountsPartial({
+        user, market: m.publicKey, mint, vault: m.account.vault,
+        userToken: ata, position: positionPda(m.publicKey, user),
+      })
+      .preInstructions([createAssociatedTokenAccountIdempotentInstruction(user, ata, user, mint)])
       .rpc());
 }
 async function doCreate(ev) {
@@ -321,7 +353,8 @@ async function doCreate(ev) {
   const closeIn = Math.round(Number($("close-in").value) * mult);
   const windowSecs = Math.round(Number($("window").value) * 3600);
   if (!q) return toast("Write a question first", "error");
-  if (q.length > 140) return toast(`That question is ${q.length - 140} characters too long (140 max, including the [${$("category").value}] tag)`, "error");
+  const qBytes = utf8Bytes(q);
+  if (qBytes > QUESTION_LIMIT) return toast(`That question is ${qBytes - QUESTION_LIMIT} bytes too long (${QUESTION_LIMIT} byte max, including the [${$("category").value}] tag)`, "error");
   if (!(closeIn >= 60)) return toast("Staking must stay open for at least 1 minute", "error");
   let resolver = wallet.publicKey;
   if ($("resolver").value.trim()) {
@@ -342,7 +375,9 @@ async function doCreate(ev) {
 // ---- example topics: prefill the form (demo examples, not a news feed) ----
 function updateQlen() {
   const t = $("question").value.trim();
-  $("qlen").textContent = `${t ? tagged($("category").value, t).length : 0}/140 (with the category tag)`;
+  const n = t ? utf8Bytes(tagged($("category").value, t)) : 0;
+  $("qlen").textContent = `${n}/${QUESTION_LIMIT} bytes (with the category tag)`;
+  $("qlen").classList.toggle("over", n > QUESTION_LIMIT);
 }
 function initExamples() {
   $("category").innerHTML = CATEGORIES.map((c) => `<option>${c}</option>`).join("");
@@ -397,7 +432,7 @@ function deckCardHtml(m, role) {
     <div class="pools"><span>▲ YES ${pct(yes, pot)}%</span><span>▼ NO ${pct(no, pot)}%</span></div>
     <p class="pot">Pot: <strong>${fmt(pot)} ${CFG.symbol}</strong>${pot === 0n ? ' <span class="muted small">(no stakes yet, be the first)</span>' : ` <span class="muted small">(YES ${fmt(yes)} · NO ${fmt(no)})</span>`}</p>
     ${mine.length ? `<p class="mine">Your stake: ${mine.join(" · ")}</p>` : ""}
-    <p class="muted small">Resolver ${a.resolver.toBase58().slice(0, 4)}…${a.resolver.toBase58().slice(-4)}</p>
+    <p class="muted small resolver-line">${esc(resolverLine(m))}</p>
   </article>`;
 }
 function renderDeck() {
@@ -515,6 +550,7 @@ async function openSheet() {
   $("sheet-card").className = "sheet-card " + pendingStake.dir;
   $("sheet-title").textContent = `${d.sym} Stake on ${d.word}`;
   { const pq = parseQuestion(m.account.question); $("sheet-question").textContent = `${pq.cat.toUpperCase()}: ${pq.text}`; }
+  $("sheet-resolver").textContent = resolverLine(m);
   $("sheet-custom").value = "";
   $("sheet-error").textContent = "";
   $("sheet-balance").textContent = "Checking your balance…";

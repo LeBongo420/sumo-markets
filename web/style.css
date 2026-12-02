@@ -101,3 +101,6 @@ html, body { overflow-x: hidden; max-width: 100%; }
 .swipe-card .cat { align-self:flex-start; }
 .examples { margin:.2rem 0 .6rem; }
 .note { border-left:4px dotted var(--skip); padding:.2rem .7rem; margin:.5rem 0; }
+
+#qlen.over { color: var(--err); font-weight: 700; }
+

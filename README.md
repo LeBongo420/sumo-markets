@@ -52,7 +52,7 @@ and the live app stakes devnet SOL. This project doesn't touch the sumofrog prog
    YES, NO or Void (Markets tab).
 5. **Claim.** Winners claim `their winning stake × whole pot ÷ winning side's total`, rounded down so
    the vault can never be short. Void markets, a "win" for a side nobody backed, and markets not
-   resolved by the deadline all refund every stake exactly. Claiming pays out as plain SOL.
+   resolved by the deadline all refund every stake exactly. Claiming pays out as plain SOL. A claim uses a fresh throwaway wSOL account, so any wrapped SOL you already hold is left alone.
 
 There are no fees. The Markets tab keeps the full list with stake, resolve and claim buttons, and the
 Create tab makes new markets.
@@ -94,7 +94,7 @@ Needs Rust, the Solana CLI (Agave 2.x or newer), Anchor 0.32 and Node 20+.
 ```bash
 npm install
 ./scripts/build.sh          # builds the program (SBPF v0) and the IDL, copies the IDL to web/
-npm test                    # 12 integration tests on an in-process LiteSVM (no validator needed)
+npm test                    # 15 tests on an in-process LiteSVM (no validator needed), including helpers
 cargo test --manifest-path programs/sumo_markets/Cargo.toml   # payout maths unit tests
 npm run build:web           # bundles web/src/app.js into web/app.js
 npm run test:ui             # swipe-deck test in headless Chrome on a throwaway local validator
@@ -139,9 +139,11 @@ If you use your own program ID, update `declare_id!` in `lib.rs`, `Anchor.toml` 
 - a separate resolver; bad stakes (zero, bad side, more than you hold);
 - nobody can claim someone else's position or pay out to someone else's token account, and the
   vault/mint must be the market's own;
-- **real SOL**: wrap, stake, resolve, claim and unwrap, ending with the winner holding plain SOL.
+- **real SOL**: wrap, stake, resolve, claim and unwrap, ending with the winner holding plain SOL;
+- claiming into a throwaway wSOL account so any wrapped SOL the user already held is left in place;
+- the 140-byte question limit is counted in UTF-8 bytes, and the 0.01 SOL fee reserve is applied in both the swipe pop-up and the Markets tab.
 
-`tests/ui/swipe-test.mjs` drives the real page in headless Chrome against a local chain (47 checks):
+`tests/ui/swipe-test.mjs` drives the real page in headless Chrome against a local chain (53 checks):
 mouse drag, touch drag, arrow keys and buttons; the YES, NO and SKIP stamps while dragging; the stake
 pop-up (balance, chips, custom amount, validation, Confirm signing a real stake, Cancel returning to the
 same card); skipped cards coming back round; the palette, the category chips, creating a market from an example question, and the list, create, resolve and claim tabs.

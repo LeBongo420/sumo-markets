@@ -104,6 +104,7 @@ check("deck count says 3 open markets", /3 open markets/.test(await page.$eval("
 const cardText = await page.$eval("#topcard", (e) => e.innerText);
 check("card shows close time, split and pot", /Closes in/.test(cardText) && /YES/.test(cardText) && /NO/.test(cardText) && /Pot:/.test(cardText));
 check("card has a category chip with a word label (Crypto)", (await page.$eval("#topcard .cat", (e) => e.textContent)) === "Crypto");
+check("card names the resolver as the creator and says they can have a stake", /Resolver: /.test(cardText) && /the market creator/.test(cardText) && /can also have a stake/.test(cardText));
 const css = (sel, prop) => page.$eval(sel, (e, pr) => getComputedStyle(e)[pr], prop);
 check("palette: page background #0F172A", (await css("body", "backgroundColor")) === "rgb(15, 23, 42)");
 check("palette: card #1E293B and text #F8FAFC", (await css("#topcard", "backgroundColor")) === "rgb(30, 41, 59)" && (await css("#topcard", "color")) === "rgb(248, 250, 252)");
@@ -116,6 +117,8 @@ await page.keyboard.press("ArrowRight");
 await waitSheet(page, true);
 check("swiping with no wallet connects it first, then opens the stake sheet", (await page.evaluate(() => window.__connects)) === 1);
 check("sheet says YES with the question", /Stake on YES/.test(await page.$eval("#sheet-title", (e) => e.textContent)) && (await page.$eval("#sheet-question", (e) => e.textContent)) === "CRYPTO: " + plain[2]);
+const sheetRes = await page.$eval("#sheet-resolver", (e) => e.textContent);
+check("stake pop-up names the resolver and that they can have a stake", /Resolver: /.test(sheetRes) && /the market creator/.test(sheetRes) && /can also have a stake/.test(sheetRes), sheetRes);
 await page.keyboard.press("Escape");
 await waitSheet(page, false);
 await sleep(400);
@@ -197,6 +200,18 @@ check("Skip button skips", (await topQ(page)) === plain[0]);
 await page.click("#tab-markets");
 const listHtml = await page.$eval("#list", (e) => e.innerText);
 check("Markets tab still lists every market with stake buttons", /Stake YES/.test(listHtml) && /Stake NO/.test(listHtml) && listHtml.includes(plain[2]) && /Your stake: ▼ NO 0\.25/.test(listHtml));
+check("Markets tab names the resolver and that they can have a stake", /Resolver: /.test(listHtml) && /the market creator/.test(listHtml) && /can also have a stake/.test(listHtml));
+// Fee reserve: an amount that fits the wallet but not the 0.01 SOL keep-back must be refused.
+const mkStake = await page.$eval("button[data-act=stake]", (b) => b.dataset.m);
+const lamports = BigInt(await conn.getBalance(user.publicKey));
+const overReserve = Number(lamports - 5_000_000n) / 1e9; // leave only 0.005 SOL, less than the 0.01 reserve
+const potBefore = await onchain(new PublicKey(mkStake));
+await page.click(`#amt-${mkStake}`, { clickCount: 3 });
+await page.type(`#amt-${mkStake}`, String(overReserve));
+await page.click(`button[data-act="stake"][data-side="1"][data-m="${mkStake}"]`);
+await page.waitForFunction(() => /Keep at least/.test(document.getElementById("toasts").innerText), { timeout: 10000 });
+const potAfter = await onchain(new PublicKey(mkStake));
+check("Markets tab refuses a stake that would break the 0.01 SOL fee reserve", potAfter.yes === potBefore.yes && potAfter.no === potBefore.no, `tried ${overReserve} SOL`);
 await page.screenshot({ path: `${OUT}/07-desktop-markets-tab.png` });
 await page.click("#tab-create");
 check("Create tab shows the form when connected", !(await page.$eval("#create-form-wrap", (e) => e.hidden)));
@@ -210,6 +225,15 @@ await page.click('#create button[type="submit"]');
 await page.waitForFunction(() => /Create market done/.test(document.getElementById("toasts").innerText), { timeout: 30000 });
 const all = await prog.account.market.all();
 check("creating from an example stores the tagged question on-chain", all.some((m) => m.account.question === tagged("US", EXAMPLES[Number(usOpt.v)].q)));
+// UTF-8 byte limit: 70 × "é" plus the [US] tag is 145 bytes and must be refused before it is sent.
+await page.$eval("#question", (e) => { e.value = "é".repeat(70); e.dispatchEvent(new Event("input", { bubbles: true })); });
+const qlen = await page.$eval("#qlen", (e) => e.textContent);
+check("the question counter shows UTF-8 bytes (145/140) for 70 accented letters plus the tag", /145\/140 bytes/.test(qlen), qlen);
+const nBefore = (await prog.account.market.all()).length;
+await page.click('#create button[type="submit"]');
+await page.waitForFunction(() => /bytes too long/.test(document.getElementById("toasts").innerText), { timeout: 10000 });
+await sleep(500);
+check("a question over the 140-byte limit is not sent to the program", (await prog.account.market.all()).length === nBefore);
 await page.click("#tab-swipe");
 await page.close();
 

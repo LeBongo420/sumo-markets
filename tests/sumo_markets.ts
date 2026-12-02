@@ -433,6 +433,83 @@ describe("sumo_markets", () => {
     expect(balance(vault)).to.equal(0n);
   });
 
+
+  it("claiming SOL winnings into a throwaway account leaves existing wSOL in place", async () => {
+    // Mirrors the page: claim into a fresh wSOL account, then close it so winnings
+    // arrive as plain SOL, without closing the user's standard wSOL account.
+    const { NATIVE_MINT, ACCOUNT_SIZE, createInitializeAccountInstruction, createAssociatedTokenAccountIdempotentInstruction, createSyncNativeInstruction, createCloseAccountInstruction, getAssociatedTokenAddressSync } = require("@solana/spl-token");
+    const { throwawayClaimPlan, wrapStakeIxs } = await import("../web/src/wsol.mjs");
+    if (!svm.getAccount(NATIVE_MINT)) {
+      const data = Buffer.alloc(MINT_SIZE);
+      data.writeUInt8(9, 44);
+      data.writeUInt8(1, 45);
+      svm.setAccount(NATIVE_MINT, { lamports: 1_461_600, data, owner: TOKEN_PROGRAM_ID, executable: false });
+    }
+    const id = nextId++;
+    const market = marketPda(creator.publicKey, id);
+    const vault = vaultPda(market);
+    const close = now() + 3600;
+    await program.methods
+      .createMarket(new BN(id), "Will this test leave existing wrapped SOL alone?", new BN(close), new BN(close + 86400), creator.publicKey)
+      .accountsPartial({ creator: creator.publicKey, market, mint: NATIVE_MINT, vault })
+      .signers([creator])
+      .rpc();
+
+    const alice = Keypair.generate();
+    svm.airdrop(alice.publicKey, 20n * BigInt(LAMPORTS_PER_SOL));
+    const preexisting = 1_000_000_000n; // 1 SOL already wrapped, as another app might leave it
+    const stakeAmt = 300_000_000n;
+    const { ata, ixs: wrapStake } = wrapStakeIxs(alice.publicKey, stakeAmt);
+    // First put 1 SOL into the standard wSOL account and leave it there.
+    const { ixs: wrapExisting } = wrapStakeIxs(alice.publicKey, preexisting);
+    const preTx = new Transaction().add(...wrapExisting);
+    await provider.sendAndConfirm!(preTx, [alice]);
+    svm.expireBlockhash();
+    expect(balance(ata)).to.equal(preexisting);
+
+    await program.methods
+      .stake(YES, new BN(stakeAmt.toString()))
+      .accountsPartial({
+        user: alice.publicKey, market, mint: NATIVE_MINT, vault, userToken: ata,
+        position: positionPda(market, alice.publicKey),
+      })
+      .preInstructions(wrapStake)
+      .signers([alice])
+      .rpc();
+    svm.expireBlockhash();
+    // After wrapping the stake and sending it to the vault, the standard account still holds the original 1 SOL.
+    expect(balance(ata)).to.equal(preexisting);
+
+    warpTo(close);
+    await resolve(market, creator, YES);
+
+    const rent = Number(svm.minimumBalanceForRentExemption(BigInt(ACCOUNT_SIZE)));
+    const plan = throwawayClaimPlan(alice.publicKey, NATIVE_MINT, rent);
+    expect(plan.tokenAccount.equals(ata)).to.equal(false);
+    const solBefore = svm.getBalance(alice.publicKey)!;
+    await program.methods
+      .claim()
+      .accountsPartial({
+        user: alice.publicKey, market, mint: NATIVE_MINT, vault,
+        userToken: plan.tokenAccount, position: positionPda(market, alice.publicKey),
+      })
+      .preInstructions(plan.pre)
+      .postInstructions(plan.post)
+      .signers([alice, ...plan.signers])
+      .rpc();
+    svm.expireBlockhash();
+
+    expect(balance(ata)).to.equal(preexisting, "standard wSOL account must keep its pre-existing balance");
+    expect(svm.getAccount(plan.tokenAccount)).to.equal(null, "throwaway account is closed");
+    const gained = svm.getBalance(alice.publicKey)! - solBefore;
+    // Alice is the only YES staker, so she gets the whole pot (her 0.3 plus the empty NO side).
+    // The throwaway rent is paid and returned in the same transaction, so the gain is the pot
+    // minus a little for the already-paid position rent (none here — already paid at stake).
+    // solBefore is after stake, so she should receive the 0.3 stake back as plain SOL (no one else was in the pot).
+    expect(gained === stakeAmt || (gained > stakeAmt - 10_000n && gained < stakeAmt + rent + 10_000n), `alice gained ${gained}, expected about ${stakeAmt}`).to.equal(true);
+    expect(balance(vault)).to.equal(0n);
+  });
+
   it("stake rejects a vault or mint that isn't the market's", async () => {
     const { market } = await createMarket({ creator });
     const other = await createMarket({ creator });
