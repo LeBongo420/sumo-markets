@@ -176,21 +176,24 @@ footer { text-align: center; padding: 2.25rem 1.5rem 2.5rem; max-width: 880px; m
 .deck {
   position: relative;
   width: min(92vw, 400px);
-  height: min(52vh, 400px);
-  min-height: 320px;
+  height: auto;
+  min-height: 280px;
   margin: .75rem auto 0;
   /* Clip only the bottom: the next card must not poke out underneath.
      Left, right and up stay open so a swipe is still visible. */
   clip-path: inset(-100vh -100vw 0 -100vw);
 }
+/* The front card sits in normal flow so the deck grows with its content.
+   Text is never clipped. The card behind is absolutely placed and clipped by the deck. */
 .swipe-card {
-  position: absolute;
-  inset: 0;
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   justify-content: center;
   gap: .45rem;
   padding: 1.5rem 1.4rem;
+  min-height: 280px;
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: 24px;
@@ -200,11 +203,21 @@ footer { text-align: center; padding: 2.25rem 1.5rem 2.5rem; max-width: 880px; m
   -webkit-user-select: none;
   cursor: grab;
   will-change: transform;
-  overflow: hidden;
+  overflow: visible;
 }
 .swipe-card > * { flex-shrink: 0; }
 .swipe-card.dragging { cursor: grabbing; }
-.swipe-card.behind { transform: scale(.95) translateY(16px); opacity: .7; pointer-events: none; cursor: default; }
+.swipe-card.behind {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  min-height: 0;
+  transform: scale(.95) translateY(16px);
+  opacity: .7;
+  pointer-events: none;
+  cursor: default;
+  overflow: hidden;
+}
 .swipe-card .q { font-size: 1.5rem; line-height: 1.2; letter-spacing: -.025em; margin: .15rem 0 .55rem; font-weight: 700; }
 .swipe-card .pot { margin: .3rem 0 0; font-size: 1.05rem; }
 .swipe-card:focus-visible { outline: 3px solid var(--text); outline-offset: 3px; }
@@ -312,14 +325,15 @@ button.confirm { background: var(--text); border-color: var(--text); color: var(
   .banner { width: calc(100% - 2.3rem); max-width: none; margin: .4rem auto 0; padding: .4rem .75rem; font-size: .8rem; }
   .tabs { width: min(calc(100% - 2.3rem), 420px); margin-top: .55rem; }
   main { padding: .55rem 1.15rem 1rem; gap: 1rem; }
-  .deck { height: min(38vh, 300px); min-height: 250px; }
-  .swipe-card { padding: .85rem 1rem; gap: .3rem; }
+  .deck { height: auto; min-height: 0; }
+  .swipe-card { min-height: 0; }
+  .swipe-card { padding: .7rem 1rem; gap: .28rem; }
   .swipe-card .q { font-size: 1.18rem; margin: .1rem 0 .3rem; }
   .swipe-card.behind { transform: scale(.96) translateY(8px); }
-  .deck-count { margin: .4rem 0 0; }
-  .deck-buttons { margin-top: .5rem; }
-  .deck-buttons button.big { padding: .7rem .4rem; }
-  .hint { margin-top: .45rem; gap: .3rem; }
+  .deck-count { margin: .3rem 0 0; }
+  .deck-buttons { margin-top: .4rem; }
+  .deck-buttons button.big { padding: .65rem .4rem; }
+  .hint { margin-top: .35rem; gap: .25rem; }
   .sheet { align-items: flex-end; padding: 0; }
   .sheet-card {
     width: 100%;

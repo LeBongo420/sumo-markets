@@ -23,6 +23,7 @@ fs.mkdirSync(OUT, { recursive: true });
 const conn = new web3.Connection(RPC, "confirmed");
 const { Keypair, LAMPORTS_PER_SOL, PublicKey } = web3;
 const { EXAMPLES, tagged } = await import(path.join(ROOT, "web/src/examples.mjs"));
+const { utf8Bytes, QUESTION_LIMIT } = await import(path.join(ROOT, "web/src/money.mjs"));
 const idl = JSON.parse(fs.readFileSync(path.join(ROOT, "target/idl/sumo_markets.json"), "utf8"));
 const PID = new PublicKey(idl.address);
 
@@ -275,6 +276,43 @@ check("touch drag up shows SKIP stamp", (await stampOpacity(page, "skip")) > 0.8
 await page.screenshot({ path: `${OUT}/12-mobile-drag-skip.png` });
 await touch("touchEnd"); await sleep(700);
 check("touch swipe up skips to the next card", (await topQ(page)) !== q0, await topQ(page));
+await page.close();
+
+// ================= MOBILE: a 140-byte question must not clip the close time or the trust line =================
+const longCat = "World";
+const longNeed = QUESTION_LIMIT - utf8Bytes(tagged(longCat, ""));
+const longSeed = "Will a 140-byte question keep the close time and the resolver trust line fully visible on a narrow phone, with no clipped text here?";
+const longText = longSeed.length >= longNeed ? longSeed.slice(0, longNeed) : longSeed + " " + "x".repeat(longNeed - longSeed.length - 1);
+const longTagged = tagged(longCat, longText);
+check("long test question is exactly 140 bytes including the tag", utf8Bytes(longTagged) === QUESTION_LIMIT, String(utf8Bytes(longTagged)));
+const longId = (Date.now() % 1000000000) + 80;
+const longClose = Math.floor(Date.now() / 1000) + 7200;
+await prog.methods.createMarket(new anchor.BN(longId), longTagged, new anchor.BN(longClose), new anchor.BN(longClose + 86400), creator.publicKey)
+  .accountsPartial({ creator: creator.publicKey, market: mk(longId), mint, vault: pda([Buffer.from("vault"), mk(longId).toBuffer()]) }).rpc();
+page = await newPage({ mobile: true });
+await page.click("#connect"); await page.waitForFunction(() => /Your balance/.test(document.body.innerText));
+await waitTop(page, longText);
+const fit = await page.evaluate(() => {
+  const card = document.querySelector("#topcard");
+  const cr = card.getBoundingClientRect();
+  const box = (el) => {
+    const r = el.getBoundingClientRect();
+    return {
+      ok: r.height > 1 && r.top >= cr.top - 0.5 && r.bottom <= cr.bottom + 0.5 && r.left >= cr.left - 0.5 && r.right <= cr.right + 0.5,
+      top: r.top, bottom: r.bottom, cardTop: cr.top, cardBottom: cr.bottom,
+    };
+  };
+  const closes = [...card.querySelectorAll("p")].find((p) => /Closes in/.test(p.textContent));
+  const trust = card.querySelector(".resolver-line");
+  return {
+    closes: closes ? { ...box(closes), text: closes.textContent } : { ok: false, text: "" },
+    trust: trust ? { ...box(trust), text: trust.textContent } : { ok: false, text: "" },
+  };
+});
+check("on a 390x844 phone, Closes in is fully inside the card even with a 140-byte question", fit.closes.ok, JSON.stringify(fit.closes));
+check("on a 390x844 phone, the resolver trust line is fully inside the card even with a 140-byte question",
+  fit.trust.ok && /You are trusting them to report the result honestly\./.test(fit.trust.text), JSON.stringify(fit.trust));
+await page.screenshot({ path: `${OUT}/20-mobile-long-question.png` });
 await page.close();
 
 console.log(`\n${results.filter(Boolean).length}/${results.length} checks passed; page errors: ${pageErrors.length}`);
