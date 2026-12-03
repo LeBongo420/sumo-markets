@@ -106,10 +106,10 @@ check("card shows close time, split and pot", /Closes in/.test(cardText) && /YES
 check("card has a category chip with a word label (Crypto)", (await page.$eval("#topcard .cat", (e) => e.textContent)) === "Crypto");
 check("card names the resolver as the creator, says they can have a stake, and says you are trusting them", /Resolver: /.test(cardText) && /the market creator/.test(cardText) && /can also have a stake/.test(cardText) && /You are trusting them to report the result honestly\./.test(cardText));
 const css = (sel, prop) => page.$eval(sel, (e, pr) => getComputedStyle(e)[pr], prop);
-check("palette: page background #0F172A", (await css("body", "backgroundColor")) === "rgb(15, 23, 42)");
-check("palette: card #1E293B and text #F8FAFC", (await css("#topcard", "backgroundColor")) === "rgb(30, 41, 59)" && (await css("#topcard", "color")) === "rgb(248, 250, 252)");
-check("palette: YES button #38BDF8, NO button #FBBF24", (await css('[data-swipe="yes"]', "backgroundColor")) === "rgb(56, 189, 248)" && (await css('[data-swipe="no"]', "backgroundColor")) === "rgb(251, 191, 36)");
-check("palette: Skip button border #94A3B8 (dotted)", (await css('[data-swipe="skip"]', "borderTopColor")) === "rgb(148, 163, 184)" && (await css('[data-swipe="skip"]', "borderTopStyle")) === "dotted");
+check("palette: page background #F5F5F7", (await css("body", "backgroundColor")) === "rgb(245, 245, 247)");
+check("palette: card #FFFFFF and text #1D1D1F", (await css("#topcard", "backgroundColor")) === "rgb(255, 255, 255)" && (await css("#topcard", "color")) === "rgb(29, 29, 31)");
+check("palette: YES button #0071E3, NO button #9A3412", (await css('[data-swipe="yes"]', "backgroundColor")) === "rgb(0, 113, 227)" && (await css('[data-swipe="no"]', "backgroundColor")) === "rgb(154, 52, 18)");
+check("palette: Skip button border #6E6E73 (dotted)", (await css('[data-swipe="skip"]', "borderTopColor")) === "rgb(110, 110, 115)" && (await css('[data-swipe="skip"]', "borderTopStyle")) === "dotted");
 await page.screenshot({ path: `${OUT}/01-desktop-card.png` });
 
 // no wallet yet: swipe right should connect then open the sheet
@@ -155,7 +155,7 @@ const chips = await page.$$eval("#sheet-chips .chip", (els) => els.map((e) => ({
 check("chips 10, 50, 100 and Max are there and enabled", chips.length === 4 && chips.every((c) => !c.d) && chips[0].t === "0.01" && chips[3].t.startsWith("Max"), JSON.stringify(chips.map((c) => c.t)));
 await page.click("#sheet-chips .chip:nth-child(1)");
 check("clicking the 0.01 chip fills the amount", (await page.$eval("#sheet-custom", (e) => e.value)) === "0.01");
-check("palette: Confirm button takes the YES colour on a YES stake", (await css("#sheet-confirm", "backgroundColor")) === "rgb(56, 189, 248)");
+check("palette: Confirm button takes the YES colour on a YES stake", (await css("#sheet-confirm", "backgroundColor")) === "rgb(0, 113, 227)");
 await page.screenshot({ path: `${OUT}/05-desktop-stake-sheet-yes.png` });
 await page.click("#sheet-cancel");
 await waitSheet(page, false); await sleep(400);
@@ -172,7 +172,7 @@ await page.$eval("#sheet-custom", (e) => (e.value = "")); await page.type("#shee
 check("more than the balance is refused", /more than your balance/.test(await page.$eval("#sheet-error", (e) => e.textContent)) && (await page.$eval("#sheet-confirm", (e) => e.disabled)));
 await page.$eval("#sheet-custom", (e) => (e.value = "")); await page.type("#sheet-custom", "0.25");
 check("valid amount enables Confirm and shows a payout preview", !(await page.$eval("#sheet-confirm", (e) => e.disabled)) && /about/.test(await page.$eval("#sheet-preview", (e) => e.textContent)));
-check("palette: Confirm button takes the NO colour on a NO stake", (await css("#sheet-confirm", "backgroundColor")) === "rgb(251, 191, 36)");
+check("palette: Confirm button takes the NO colour on a NO stake", (await css("#sheet-confirm", "backgroundColor")) === "rgb(154, 52, 18)");
 await page.screenshot({ path: `${OUT}/06-desktop-stake-sheet-no.png` });
 await page.click("#sheet-confirm");
 await page.waitForFunction(() => /Stake NO done/.test(document.getElementById("toasts").innerText), { timeout: 30000 });

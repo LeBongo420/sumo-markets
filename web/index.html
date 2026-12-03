@@ -4,6 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>SUMO Markets · devnet prediction markets</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -33,7 +36,11 @@
         <button class="skip big" data-swipe="skip" aria-label="Swipe up: skip this market">▲ Skip</button>
         <button class="yes big" data-swipe="yes" aria-label="Swipe right: stake YES">YES ▲ ▶</button>
       </div>
-      <p class="muted small center hint">Drag the card, or use the buttons or the arrow keys: <strong>← NO</strong> · <strong>→ YES</strong> · <strong>↑ skip</strong>. After a left or right swipe you choose how much to stake.</p>
+      <p class="muted small center hint">
+        <span class="hint-lead">Drag the card, or use the buttons or the arrow keys</span>
+        <span class="hint-keys"><span class="hint-key">← NO</span><span class="hint-key">→ YES</span><span class="hint-key">↑ skip</span></span>
+        <span class="hint-tail">After a left or right swipe you choose how much to stake.</span>
+      </p>
     </section>
 
     <section id="view-markets" role="tabpanel" aria-labelledby="tab-markets" hidden>
