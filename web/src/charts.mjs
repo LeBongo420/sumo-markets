@@ -2,20 +2,23 @@
 // Failed fetches degrade quietly: the chart slot stays hidden. Never use Helius.
 
 export const CHART_TTL_MS = 10 * 60 * 1000;
+export const FETCH_TIMEOUT_MS = 8000;
+export const MAX_CHART_POINTS = 400;
 const LS_KEY = "hunch-charts-v1";
 
 // Known coins only, so a question can never drive a request for an unknown id.
+// Names are the full word only (not short English words such as link, dot, ada).
 export const COINS = [
-  { id: "bitcoin", symbol: "BTC", name: "Bitcoin", re: /\b(btc|bitcoin)\b/i },
-  { id: "ethereum", symbol: "ETH", name: "Ethereum", re: /\b(eth|ethereum)\b/i },
-  { id: "solana", symbol: "SOL", name: "Solana", re: /\b(sol|solana)\b/i },
-  { id: "ripple", symbol: "XRP", name: "XRP", re: /\b(xrp|ripple)\b/i },
-  { id: "dogecoin", symbol: "DOGE", name: "Dogecoin", re: /\b(doge|dogecoin)\b/i },
-  { id: "cardano", symbol: "ADA", name: "Cardano", re: /\b(ada|cardano)\b/i },
-  { id: "avalanche-2", symbol: "AVAX", name: "Avalanche", re: /\b(avax|avalanche)\b/i },
-  { id: "chainlink", symbol: "LINK", name: "Chainlink", re: /\b(chainlink|link)\b/i },
-  { id: "litecoin", symbol: "LTC", name: "Litecoin", re: /\b(ltc|litecoin)\b/i },
-  { id: "polkadot", symbol: "DOT", name: "Polkadot", re: /\b(polkadot|dot)\b/i },
+  { id: "bitcoin", symbol: "BTC", name: "Bitcoin", names: ["Bitcoin"] },
+  { id: "ethereum", symbol: "ETH", name: "Ethereum", names: ["Ethereum", "Ether"] },
+  { id: "solana", symbol: "SOL", name: "Solana", names: ["Solana"] },
+  { id: "ripple", symbol: "XRP", name: "XRP", names: ["Ripple"] },
+  { id: "dogecoin", symbol: "DOGE", name: "Dogecoin", names: ["Dogecoin"] },
+  { id: "cardano", symbol: "ADA", name: "Cardano", names: ["Cardano"] },
+  { id: "avalanche-2", symbol: "AVAX", name: "Avalanche", names: ["Avalanche"] },
+  { id: "chainlink", symbol: "LINK", name: "Chainlink", names: ["Chainlink"] },
+  { id: "litecoin", symbol: "LTC", name: "Litecoin", names: ["Litecoin"] },
+  { id: "polkadot", symbol: "DOT", name: "Polkadot", names: ["Polkadot"] },
 ];
 const COIN_BY_ID = new Map(COINS.map((c) => [c.id, c]));
 
@@ -23,36 +26,107 @@ export function coinById(id) {
   return COIN_BY_ID.get(id) || null;
 }
 
-export function detectCoin(question) {
-  const text = String(question || "");
-  for (const c of COINS) {
-    if (c.re.test(text)) return c;
+function escapeRe(s) {
+  return String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function pushAll(found, coin, re, text) {
+  re.lastIndex = 0;
+  let m;
+  while ((m = re.exec(text))) {
+    found.push({ id: coin.id, index: m.index });
+    if (!re.global) break;
   }
-  return null;
+}
+
+// Mentions must be a whole-word name, an unambiguous ticker ($BTC, (SOL), BTC/USD),
+// or a ticker used as the price subject (e.g. "ETH above $3,000"). Bare words and
+// stake amounts such as "10 SOL" do not count. Two different coins → no chart.
+export function collectMentions(question) {
+  const text = String(question || "");
+  if (!text) return [];
+  const found = [];
+  for (const coin of COINS) {
+    const sym = escapeRe(coin.symbol);
+    for (const name of coin.names) {
+      pushAll(found, coin, new RegExp(`\\b${escapeRe(name)}\\b`, "ig"), text);
+    }
+    pushAll(found, coin, new RegExp(`\\$${sym}\\b`, "ig"), text);
+    pushAll(found, coin, new RegExp(`\\(\\s*${sym}\\s*\\)`, "ig"), text);
+    pushAll(found, coin, new RegExp(`\\b${sym}\\s*[/-]\\s*USD\\b`, "ig"), text);
+    pushAll(
+      found,
+      coin,
+      new RegExp(
+        `\\b${sym}\\b(?:\\s*\\(\\s*${sym}\\s*\\))?(?:[\\s\\S]{0,48}?\\b(?:close[sd]?|closing|trade[sd]?|trading|end(?:s|ing)?|price[ds]?)\\b)?[\\s\\S]{0,24}?\\b(?:above|below|over|under)\\b\\s*\\$?\\s*\\d`,
+        "ig"
+      ),
+      text
+    );
+  }
+  return found;
+}
+
+export function detectCoin(question) {
+  const ids = [...new Set(collectMentions(question).map((m) => m.id))];
+  if (ids.length !== 1) return null;
+  return coinById(ids[0]);
+}
+
+export function downsamplePoints(points, maxPoints = MAX_CHART_POINTS) {
+  if (!points || points.length <= maxPoints) return points ? points.slice() : [];
+  const out = [];
+  const last = points.length - 1;
+  const used = new Set();
+  for (let i = 0; i < maxPoints; i++) {
+    const idx = Math.round((i * last) / (maxPoints - 1));
+    if (used.has(idx)) continue;
+    used.add(idx);
+    out.push(points[idx]);
+  }
+  if (out[out.length - 1] !== points[last]) out.push(points[last]);
+  return out;
+}
+
+export function minMax(values) {
+  if (!values || !values.length) return { min: 0, max: 0 };
+  let min = values[0], max = values[0];
+  for (let i = 1; i < values.length; i++) {
+    const v = values[i];
+    if (v < min) min = v;
+    if (v > max) max = v;
+  }
+  return { min, max };
 }
 
 export function parseChart(json) {
   const rows = json && Array.isArray(json.prices) ? json.prices : [];
   const points = [];
-  for (const row of rows) {
+  // Walk the array with a loop (no spread) and keep a capped, evenly spaced set.
+  const limit = rows.length;
+  for (let i = 0; i < limit; i++) {
+    const row = rows[i];
     if (!Array.isArray(row) || row.length < 2) continue;
     const t = Number(row[0]), p = Number(row[1]);
     if (!Number.isFinite(t) || !Number.isFinite(p) || p < 0) continue;
     points.push({ t, p });
   }
   if (points.length < 2) return null;
-  const first = points[0].p, last = points[points.length - 1].p;
+  const kept = downsamplePoints(points, MAX_CHART_POINTS);
+  const values = kept.map((x) => x.p);
+  const first = values[0], last = values[values.length - 1];
   const changePct = first === 0 ? 0 : ((last - first) / first) * 100;
-  return { points, values: points.map((x) => x.p), first, last, changePct };
+  return { points: kept, values, first, last, changePct };
 }
 
 export function sparklinePath(values, w = 240, h = 64, pad = 3) {
   if (!values || values.length < 2) return "";
-  const min = Math.min(...values), max = Math.max(...values);
+  const series = values.length > MAX_CHART_POINTS ? downsamplePoints(values, MAX_CHART_POINTS) : values;
+  const { min, max } = minMax(series);
   const span = max - min || 1;
   const innerW = w - pad * 2, innerH = h - pad * 2;
-  return values.map((v, i) => {
-    const x = pad + (i / (values.length - 1)) * innerW;
+  return series.map((v, i) => {
+    const x = pad + (i / (series.length - 1)) * innerW;
     const y = pad + innerH - ((v - min) / span) * innerH;
     return `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`;
   }).join(" ");
@@ -130,7 +204,6 @@ function storageCache(storage) {
   const writeAll = (all) => {
     try { storage.setItem(LS_KEY, JSON.stringify(all)); } catch { /* quota / private mode */ }
   };
-  // Hydrate memory from storage once.
   const all = readAll();
   for (const [id, entry] of Object.entries(all)) {
     if (entry && entry.at && entry.data) mem.set(id, entry);
@@ -160,14 +233,17 @@ export async function getChart(id, opts = {}) {
   const cache = opts.cache || defaultCache;
   const fetchFn = opts.fetch || globalThis.fetch;
   const ttl = opts.ttl ?? CHART_TTL_MS;
+  const timeoutMs = opts.timeout ?? FETCH_TIMEOUT_MS;
   const hit = cache.get(id);
   if (hit && now - hit.at < ttl) return hit.data;
   const key = id;
   if (inflight.has(key) && !opts.fetch) return inflight.get(key);
   const job = (async () => {
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), timeoutMs);
     try {
       if (typeof fetchFn !== "function") return hit ? hit.data : null;
-      const res = await fetchFn(chartUrl(id));
+      const res = await fetchFn(chartUrl(id), { signal: ac.signal });
       if (!res || !res.ok) return hit ? hit.data : null;
       const json = await res.json();
       const data = parseChart(json);
@@ -177,6 +253,7 @@ export async function getChart(id, opts = {}) {
     } catch {
       return hit ? hit.data : null;
     } finally {
+      clearTimeout(timer);
       inflight.delete(key);
     }
   })();

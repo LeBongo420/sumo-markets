@@ -175,7 +175,7 @@ check("NO controls and colour sit left of YES on desktop", sidesOk(deskSides), J
 await page.click("#info-open");
 await page.waitForFunction(() => !document.getElementById("info").hidden);
 const infoText = await page.$eval("#info-card", (e) => e.innerText);
-check("info panel holds the devnet note, how it works, and the resolver trust line", /devnet SOL/.test(infoText) && /no monetary value/.test(infoText) && /How it works/.test(infoText) && /You are trusting them to report the result honestly\./.test(infoText));
+check("info panel holds the devnet note, how it works, the resolver trust line, and the CoinGecko IP note", /devnet SOL/.test(infoText) && /no monetary value/.test(infoText) && /How it works/.test(infoText) && /You are trusting them to report the result honestly\./.test(infoText) && /CoinGecko/.test(infoText) && /IP address/.test(infoText));
 await page.click("#info-close");
 await page.waitForFunction(() => document.getElementById("info").hidden);
 check("closing About Hunch returns focus to the info button", await page.evaluate(() => document.activeElement && document.activeElement.id === "info-open"));

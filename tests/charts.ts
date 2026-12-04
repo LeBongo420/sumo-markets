@@ -18,6 +18,18 @@ describe("7-day price charts", () => {
     expect(c.detectCoin(null)).to.equal(null);
   });
 
+  it("ignores short common words, stake amounts, and questions that name two coins", () => {
+    expect(c.detectCoin("Will they publish the official link before Friday?")).to.equal(null);
+    expect(c.detectCoin("Will the project reach one million on the dot?")).to.equal(null);
+    expect(c.detectCoin("Will Ada Lovelace Day be a public holiday?")).to.equal(null);
+    expect(c.detectCoin("Will the pot exceed 10 SOL?")).to.equal(null);
+    expect(c.detectCoin("Will ETH flip BTC this year?")).to.equal(null);
+    expect(c.detectCoin("Will Cardano close above $1?")).to.equal(c.coinById("cardano"));
+    expect(c.detectCoin("Will $SOL close above $200?")).to.equal(c.coinById("solana"));
+    expect(c.detectCoin("Will BTC/USD stay above $100,000?")).to.equal(c.coinById("bitcoin"));
+    expect(c.detectCoin("Will Chainlink stay above $20?")).to.equal(c.coinById("chainlink"));
+  });
+
   it("builds a sparkline path, a worded readout, and HTML that uses currentColor", () => {
     const path = c.sparklinePath([10, 11, 9, 12], 100, 20, 0);
     expect(path.startsWith("M")).to.equal(true);
@@ -71,5 +83,41 @@ describe("7-day price charts", () => {
 
     const unknown = await c.getChart("not-a-coin", { fetch: async () => { throw new Error("should not fetch"); }, cache, now: 1 });
     expect(unknown).to.equal(null);
+  });
+
+  it("aborts a hung fetch and caps huge price arrays without throwing", async () => {
+    const cache = c.makeCache({ getItem: () => null, setItem: () => {} });
+    const hung = (_url: string, init: { signal?: AbortSignal }) => new Promise((_resolve, reject) => {
+      const signal = init && init.signal;
+      if (signal) {
+        if (signal.aborted) {
+          const err = new Error("aborted");
+          err.name = "AbortError";
+          reject(err);
+          return;
+        }
+        signal.addEventListener("abort", () => {
+          const err = new Error("aborted");
+          err.name = "AbortError";
+          reject(err);
+        });
+      }
+    });
+    const started = Date.now();
+    const hungData = await c.getChart("bitcoin", { fetch: hung, cache, now: 1, timeout: 50 });
+    expect(hungData).to.equal(null);
+    expect(Date.now() - started).to.be.below(1000);
+
+    const prices: [number, number][] = [];
+    for (let i = 0; i < 200_000; i++) prices.push([i, 10 + (i % 7)]);
+    const parsed = c.parseChart({ prices });
+    expect(parsed).to.not.equal(null);
+    expect(parsed.values.length).to.be.at.most(c.MAX_CHART_POINTS);
+    expect(parsed.values.length).to.be.at.least(2);
+    expect(() => c.sparklinePath(parsed.values)).to.not.throw();
+    const huge = new Array(200_000).fill(0).map((_, i) => 5 + (i % 3));
+    expect(() => c.sparklinePath(huge)).to.not.throw();
+    const path = c.sparklinePath(huge);
+    expect(path.startsWith("M")).to.equal(true);
   });
 });

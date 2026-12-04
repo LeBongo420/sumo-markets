@@ -9,6 +9,10 @@ automatically.
 > **Devnet only. Devnet SOL has no monetary value.** It's free test money from a faucet. No real money
 > is used anywhere in this project. Set your wallet to **Devnet** to try it.
 
+If a market names a coin such as Bitcoin or Solana, the page can show a 7-day price
+chart loaded from CoinGecko. That request is made from your browser, so CoinGecko can
+see your IP address.
+
 Built for the Solana Foundation **Perps & Prediction Markets** hackathon (December 2026).
 
 **Live page (devnet):** https://lebongo420.github.io/sumo-markets/ ·
