@@ -6,28 +6,75 @@ describe("7-day price charts", () => {
     c = await import("../web/src/charts.mjs");
   });
 
-  it("detects named coins and leaves other questions alone", () => {
+  it("detects a single named coin or uppercase ticker with a $ amount or the word price", () => {
+    expect(c.detectCoin("Bitcoin close above $100,000")?.id).to.equal("bitcoin");
+    expect(c.detectCoin("Solana (SOL) close above $200")?.symbol).to.equal("SOL");
+    expect(c.detectCoin("Will SOL hit $300")?.id).to.equal("solana");
+    expect(c.detectCoin("ETH price on Friday")?.id).to.equal("ethereum");
     expect(c.detectCoin("[Crypto] Will Bitcoin close above $100,000 on 31 Dec 2026 (UTC, CoinGecko)?")?.id).to.equal("bitcoin");
     expect(c.detectCoin("Will Solana (SOL) close above $200?")?.symbol).to.equal("SOL");
     expect(c.detectCoin("Will ETH stay above $3,000?")?.id).to.equal("ethereum");
-    expect(c.detectCoin("Will the US Federal Reserve cut interest rates at its 8-9 Dec 2026 meeting?")).to.equal(null);
-    expect(c.detectCoin("Will the S&P 500 close above 7,000 on 31 Dec 2026?")).to.equal(null);
-    expect(c.detectCoin("Will gold close above $4,500 per ounce?")).to.equal(null);
-    expect(c.detectCoin("Will the UN Security Council adopt a new Middle East resolution?")).to.equal(null);
+    expect(c.detectCoin("Will $SOL close above $200?")).to.equal(c.coinById("solana"));
+    expect(c.detectCoin("Will BTC/USD stay above $100,000?")).to.equal(c.coinById("bitcoin"));
+    expect(c.detectCoin("Will Chainlink stay above $20?")).to.equal(c.coinById("chainlink"));
+    expect(c.detectCoin("Will Cardano close above $1?")).to.equal(c.coinById("cardano"));
     expect(c.detectCoin("")).to.equal(null);
     expect(c.detectCoin(null)).to.equal(null);
   });
 
-  it("ignores short common words, stake amounts, and questions that name two coins", () => {
-    expect(c.detectCoin("Will they publish the official link before Friday?")).to.equal(null);
-    expect(c.detectCoin("Will the project reach one million on the dot?")).to.equal(null);
-    expect(c.detectCoin("Will Ada Lovelace Day be a public holiday?")).to.equal(null);
-    expect(c.detectCoin("Will the pot exceed 10 SOL?")).to.equal(null);
-    expect(c.detectCoin("Will ETH flip BTC this year?")).to.equal(null);
-    expect(c.detectCoin("Will Cardano close above $1?")).to.equal(c.coinById("cardano"));
-    expect(c.detectCoin("Will $SOL close above $200?")).to.equal(c.coinById("solana"));
-    expect(c.detectCoin("Will BTC/USD stay above $100,000?")).to.equal(c.coinById("bitcoin"));
-    expect(c.detectCoin("Will Chainlink stay above $20?")).to.equal(c.coinById("chainlink"));
+  it("gives no chart for every false-hit example in the 04c and 04d reviews", () => {
+    const noChart = [
+      // review-2026-12-04c
+      "Will they publish the official link before Friday?",
+      "Will the project reach one million on the dot?",
+      "Will Ada Lovelace Day be a public holiday?",
+      "Will the pot exceed 10 SOL?",
+      "Will ETH flip BTC this year?",
+      // review-2026-12-04d
+      "Will they publish a link above 3 times?",
+      "Please link above 10 sources",
+      "Will the official link over 3 years expire?",
+      "a link under 5 minutes",
+      "Will Ada Lovelace Day have above 5 attendees?",
+      "an ADA above 2% rise in wages",
+      "the pot is 10 SOL above 2",
+      "dot under 5 items",
+      // extra 04d probes that must stay null
+      "link up",
+      "near term",
+      "one of the best",
+      "atom bomb",
+      "sand castle",
+      "gas price",
+      "ton of",
+      "op-ed",
+      "apt",
+      "sui generis",
+      "will sol hit $300",
+      "eth price on Friday",
+      "btc/usd above $100,000",
+    ];
+    for (const q of noChart) {
+      expect(c.detectCoin(q), q).to.equal(null);
+    }
+  });
+
+  it("gives a chart only on the two coin-named live sample markets", () => {
+    const samples: Array<[string, string | null]> = [
+      ["[World] Will the UN Security Council adopt a new Middle East resolution before 31 Dec 2026?", null],
+      ["[US] Will US annual CPI inflation for November 2026 be reported at or below 3.0%?", null],
+      ["[US] Will the US federal government enter a shutdown before 31 Dec 2026?", null],
+      ["[Crypto] Will Bitcoin close above $100,000 on 31 Dec 2026 (UTC, CoinGecko)?", "bitcoin"],
+      ["[Crypto] Will Solana (SOL) close above $200 on 31 Dec 2026 (UTC, CoinGecko)?", "solana"],
+      ["[Markets] Will the S&P 500 close above 7,000 on 31 Dec 2026?", null],
+    ];
+    for (const [q, id] of samples) {
+      const got = c.detectCoin(q);
+      if (id === null) expect(got, q).to.equal(null);
+      else expect(got && got.id, q).to.equal(id);
+    }
+    expect(c.detectCoin("Will the US Federal Reserve cut interest rates at its 8-9 Dec 2026 meeting?")).to.equal(null);
+    expect(c.detectCoin("Will gold close above $4,500 per ounce?")).to.equal(null);
   });
 
   it("builds a sparkline path, a worded readout, and HTML that uses currentColor", () => {

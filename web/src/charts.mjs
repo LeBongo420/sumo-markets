@@ -10,12 +10,12 @@ const LS_KEY = "hunch-charts-v1";
 // Names are the full word only (not short English words such as link, dot, ada).
 export const COINS = [
   { id: "bitcoin", symbol: "BTC", name: "Bitcoin", names: ["Bitcoin"] },
-  { id: "ethereum", symbol: "ETH", name: "Ethereum", names: ["Ethereum", "Ether"] },
+  { id: "ethereum", symbol: "ETH", name: "Ethereum", names: ["Ethereum"] },
   { id: "solana", symbol: "SOL", name: "Solana", names: ["Solana"] },
-  { id: "ripple", symbol: "XRP", name: "XRP", names: ["Ripple"] },
+  { id: "ripple", symbol: "XRP", name: "XRP", names: ["Ripple"], commonName: true },
   { id: "dogecoin", symbol: "DOGE", name: "Dogecoin", names: ["Dogecoin"] },
   { id: "cardano", symbol: "ADA", name: "Cardano", names: ["Cardano"] },
-  { id: "avalanche-2", symbol: "AVAX", name: "Avalanche", names: ["Avalanche"] },
+  { id: "avalanche-2", symbol: "AVAX", name: "Avalanche", names: ["Avalanche"], commonName: true },
   { id: "chainlink", symbol: "LINK", name: "Chainlink", names: ["Chainlink"] },
   { id: "litecoin", symbol: "LTC", name: "Litecoin", names: ["Litecoin"] },
   { id: "polkadot", symbol: "DOT", name: "Polkadot", names: ["Polkadot"] },
@@ -39,30 +39,37 @@ function pushAll(found, coin, re, text) {
   }
 }
 
-// Mentions must be a whole-word name, an unambiguous ticker ($BTC, (SOL), BTC/USD),
-// or a ticker used as the price subject (e.g. "ETH above $3,000"). Bare words and
-// stake amounts such as "10 SOL" do not count. Two different coins → no chart.
+// A coin matches only if (a) its full name appears as a whole word, or (b) its
+// ticker appears in UPPERCASE as a whole word or as $TICKER, and the question
+// also has a dollar amount or the word "price". Never match lowercase tickers.
+// Names that are also common words need the capitalised form plus a $ amount.
+// Two different coins → no chart.
+function hasDollarAmount(text) {
+  return /\$\s*\d/.test(text);
+}
+
+function hasPriceWord(text) {
+  return /\bprice\b/i.test(text);
+}
+
 export function collectMentions(question) {
   const text = String(question || "");
   if (!text) return [];
   const found = [];
+  const tickerOk = hasDollarAmount(text) || hasPriceWord(text);
   for (const coin of COINS) {
-    const sym = escapeRe(coin.symbol);
     for (const name of coin.names) {
-      pushAll(found, coin, new RegExp(`\\b${escapeRe(name)}\\b`, "ig"), text);
+      if (coin.commonName) {
+        if (!hasDollarAmount(text)) continue;
+        pushAll(found, coin, new RegExp(`\\b${escapeRe(name)}\\b`), text);
+      } else {
+        pushAll(found, coin, new RegExp(`\\b${escapeRe(name)}\\b`, "ig"), text);
+      }
     }
-    pushAll(found, coin, new RegExp(`\\$${sym}\\b`, "ig"), text);
-    pushAll(found, coin, new RegExp(`\\(\\s*${sym}\\s*\\)`, "ig"), text);
-    pushAll(found, coin, new RegExp(`\\b${sym}\\s*[/-]\\s*USD\\b`, "ig"), text);
-    pushAll(
-      found,
-      coin,
-      new RegExp(
-        `\\b${sym}\\b(?:\\s*\\(\\s*${sym}\\s*\\))?(?:[\\s\\S]{0,48}?\\b(?:close[sd]?|closing|trade[sd]?|trading|end(?:s|ing)?|price[ds]?)\\b)?[\\s\\S]{0,24}?\\b(?:above|below|over|under)\\b\\s*\\$?\\s*\\d`,
-        "ig"
-      ),
-      text
-    );
+    if (!tickerOk) continue;
+    const sym = escapeRe(coin.symbol);
+    pushAll(found, coin, new RegExp(`\\$${sym}\\b`), text);
+    pushAll(found, coin, new RegExp(`\\b${sym}\\b`), text);
   }
   return found;
 }
