@@ -669,6 +669,22 @@ $("info-open").addEventListener("click", openInfo);
 $("info-close").addEventListener("click", closeInfo);
 $("info").addEventListener("click", (ev) => { if (ev.target.id === "info") closeInfo(); });
 $("question").addEventListener("input", updateQlen);
+const THEMES = ["sky", "graphite", "sand", "mist"];
+function applyTheme(name) {
+  const t = THEMES.includes(name) ? name : "sky";
+  document.documentElement.setAttribute("data-theme", t);
+  document.querySelectorAll(".theme-opt").forEach((b) => {
+    b.setAttribute("aria-pressed", b.dataset.theme === t ? "true" : "false");
+  });
+}
+function initTheme() {
+  const q = new URLSearchParams(location.search).get("theme");
+  applyTheme(q || "sky");
+  document.querySelectorAll(".theme-opt").forEach((b) => {
+    b.addEventListener("click", () => applyTheme(b.dataset.theme));
+  });
+}
+initTheme();
 initExamples();
 setInterval(() => {
   if (markets.length && tab === "markets") render();

@@ -1,6 +1,8 @@
-/* Light, Apple-like neutrals with one accent (blue). YES / NO / skip also use words,
-   icons (▲ ▼ ↑) and solid / dashed / dotted borders, so they never rely on colour alone. */
-:root {
+/* Light, Apple-like palettes. Switch with html[data-theme=...]. Sky is the default.
+   YES / NO / skip also use words, tick / cross / arrow icons, position, and solid /
+   hatched / dotted treatments, so they never rely on colour alone. */
+:root,
+[data-theme="sky"] {
   --bg: #F5F5F7;
   --card: #FFFFFF;
   --text: #1D1D1F;
@@ -16,6 +18,48 @@
   --shadow-sm: 0 1px 2px rgba(0,0,0,.05), 0 4px 14px rgba(0,0,0,.06);
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI", system-ui, sans-serif;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+/* Nearly monochrome: charcoal tick, warm taupe cross. */
+[data-theme="graphite"] {
+  --bg: #F5F5F7;
+  --card: #FFFFFF;
+  --text: #1D1D1F;
+  --muted: #515154;
+  --line: #D2D2D7;
+  --raised: #E8E8ED;
+  --ink: #FFFFFF;
+  --yes: #2C2C2E;
+  --no: #6B5348;
+  --skip: #6E6E73;
+  --err: #7A3E38;
+}
+/* Warm paper, sage tick, terracotta cross. */
+[data-theme="sand"] {
+  --bg: #F6F1EA;
+  --card: #FFFFFF;
+  --text: #2A241F;
+  --muted: #5C564F;
+  --line: #E4DCD2;
+  --raised: #EFE8DF;
+  --ink: #FFFFFF;
+  --yes: #3F6B58;
+  --no: #6F3B30;
+  --skip: #5E584F;
+  --err: #8B3A32;
+}
+/* Cool grey-blue, slate tick, clay cross. */
+[data-theme="mist"] {
+  --bg: #F0F3F6;
+  --card: #FFFFFF;
+  --text: #1C242C;
+  --muted: #4E5963;
+  --line: #D5DCE3;
+  --raised: #E6EBF0;
+  --ink: #FFFFFF;
+  --yes: #3E6A86;
+  --no: #63423C;
+  --skip: #5E6A72;
+  --err: #8A3B3B;
 }
 * { box-sizing: border-box; }
 html, body { overflow-x: hidden; max-width: 100%; }
@@ -386,6 +430,22 @@ button.confirm { background: var(--text); border-color: var(--text); color: var(
 
 /* A card that has been flung to the side must never widen the page (that zooms mobile browsers out). */
 #view-swipe { overflow-x: clip; }
+
+
+.themes { display: flex; flex-wrap: wrap; gap: .5rem; margin: .7rem 0 0; }
+.theme-opt {
+  background: var(--card);
+  border: 1px solid var(--line);
+  color: var(--text);
+  padding: .45rem .9rem;
+  box-shadow: none;
+  font-weight: 600;
+}
+.theme-opt[aria-pressed="true"] {
+  background: var(--text);
+  border-color: var(--text);
+  color: var(--ink);
+}
 
 /* ---------- category chip (a word, so it never relies on colour) ---------- */
 .cat {
