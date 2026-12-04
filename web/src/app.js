@@ -11,6 +11,7 @@ import idl from "../idl.json";
 import { CATEGORIES, EXAMPLES, tagged, parseQuestion } from "./examples.mjs";
 import { QUESTION_LIMIT, RESERVE, utf8Bytes, spendable, stakeOverReserve } from "./money.mjs";
 import { isWsol, wrapStakeIxs, throwawayClaimPlan } from "./wsol.mjs";
+import { detectCoin, coinById, getChart, chartHtml } from "./charts.mjs";
 
 const CFG = window.SUMO_MARKETS_CONFIG;
 const PROGRAM_ID = new PublicKey(CFG.programId);
@@ -214,6 +215,7 @@ function render() {
     return;
   }
   $("list").innerHTML = markets.map(card).join("");
+  void fillCharts();
 }
 function card(m) {
   const a = m.account, k = m.publicKey.toBase58();
@@ -257,6 +259,7 @@ function card(m) {
     <div class="bar" role="img" aria-label="NO ${pct(no, pot)} percent on the left, YES ${pct(yes, pot)} percent on the right">
       <div class="n" style="width:${pct(no, pot)}%"></div></div>
     <div class="pools"><span>✕ NO ${fmt(no)} (${pct(no, pot)}%)</span><span>Pot ${fmt(pot)} ${CFG.symbol}</span><span>✓ YES ${fmt(yes)} (${pct(yes, pot)}%)</span></div>
+    ${chartSlot(a.question, "lg")}
     ${mine}${actions}
     <p class="muted small">Closes ${when(a.closeTs.toNumber())} · ${esc(resolverLine(m))} ·
       <a target="_blank" rel="noopener" href="https://explorer.solana.com/address/${k}?cluster=${CFG.cluster}">on-chain account</a></p>
@@ -407,7 +410,29 @@ const THRESHOLD = 90; // px of drag that counts as a swipe
 let busy = false; // a card is flying out, the stake sheet is open or a transaction is running
 let pendingStake = null; // { key, side }
 
+function chartSlot(question, size) {
+  const coin = detectCoin(question);
+  if (!coin) return "";
+  return `<div class="price-chart" data-coin="${coin.id}" data-size="${size}" hidden></div>`;
+}
+async function fillCharts() {
+  const nodes = document.querySelectorAll(".price-chart");
+  if (!nodes.length) return;
+  try {
+    await Promise.all([...nodes].map(async (el) => {
+      const coin = coinById(el.dataset.coin);
+      if (!coin) return;
+      const data = await getChart(coin.id);
+      if (!data) return;
+      el.innerHTML = chartHtml(coin, data, el.dataset.size);
+      if (el.innerHTML) el.hidden = false;
+    }));
+  } catch {
+    // Keep the slots hidden; a failed fetch must not break the page.
+  }
+}
 function deckMarkets() {
+
   const open = markets.filter((m) => status(m).key === "open" && !handled.has(m.publicKey.toBase58()));
   const byKey = new Map(open.map((m) => [m.publicKey.toBase58(), m]));
   const fresh = open.filter((m) => !skipOrder.includes(m.publicKey.toBase58()));
@@ -431,6 +456,7 @@ function deckCardHtml(m, role) {
     <div class="bar" role="img" aria-label="NO ${pct(no, pot)} percent on the left, YES ${pct(yes, pot)} percent on the right"><div class="n" style="width:${pct(no, pot)}%"></div></div>
     <div class="pools"><span>✕ NO ${pct(no, pot)}%</span><span>✓ YES ${pct(yes, pot)}%</span></div>
     <p class="pot">Pot: <strong>${fmt(pot)} ${CFG.symbol}</strong></p>
+    ${chartSlot(a.question, "sm")}
     ${mine.length ? `<p class="mine">Your stake: ${mine.join(" · ")}</p>` : ""}
   </article>`;
 }
@@ -451,6 +477,7 @@ function renderDeck() {
   area.innerHTML = `<div class="deck">${deck[1] ? deckCardHtml(deck[1], "behind") : ""}${deckCardHtml(deck[0], "top")}</div>
     <p class="muted small center deck-count">${deck.length} open market${deck.length === 1 ? "" : "s"}</p>`;
   attachDrag($("topcard"));
+  void fillCharts();
 }
 function intent(dx, dy) {
   // Which way is this drag pointing? null until it is clearly one of the three.

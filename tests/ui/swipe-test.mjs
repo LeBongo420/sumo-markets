@@ -75,6 +75,20 @@ async function newPage(opts = {}) {
   page.on("dialog", (d) => d.accept());
   await page.exposeFunction("__sign", (b64) => Buffer.from(nacl.sign.detached(Buffer.from(b64, "base64"), user.secretKey)).toString("base64"));
   await page.exposeFunction("__pub", () => user.publicKey.toBase58());
+  await page.setRequestInterception(true);
+  page.on("request", (req) => {
+    const url = req.url();
+    if (/^https:\/\/api\.coingecko\.com\//.test(url)) {
+      const id = (url.match(/coins\/([^/]+)/) || [])[1] || "bitcoin";
+      const start = id === "solana" ? 200 : 100000;
+      const end = id === "solana" ? 210 : 104000;
+      const prices = [];
+      for (let i = 0; i < 8; i++) prices.push([1_700_000_000_000 + i * 86_400_000, start + ((end - start) * i) / 7]);
+      req.respond({ status: 200, contentType: "application/json", body: JSON.stringify({ prices }), headers: { "access-control-allow-origin": "*" } });
+      return;
+    }
+    req.continue();
+  });
   await page.evaluateOnNewDocument(() => {
     let pk = null;
     window.__connects = 0;
@@ -141,6 +155,10 @@ check("card shows close time, split and pot", /Closes in/.test(cardText) && /YES
 check("card has a category chip with a word label (Crypto)", (await page.$eval("#topcard .cat", (e) => e.textContent)) === "Crypto");
 check("swipe card keeps the question, close time and pot, and does not show the resolver trust line", /Closes in/.test(cardText) && /Pot:/.test(cardText) && !/You are trusting them to report the result honestly\./.test(cardText) && !/Resolver:/.test(cardText));
 check("the page is branded Hunch", (await page.$eval("h1", (e) => e.textContent.trim())) === "Hunch" && /Hunch/.test(await page.title()));
+await page.waitForSelector("#topcard .chart-block svg path", { timeout: 10000 });
+const chartText = await page.$eval("#topcard .chart-readout", (e) => e.textContent);
+check("Bitcoin swipe card shows a 7-day chart and a worded price readout", /BTC/.test(chartText) && /up/.test(chartText) && /7 days/.test(chartText) && !/#[0-9A-Fa-f]{3,8}/.test(await page.$eval("#topcard .chart-block path", (e) => e.getAttribute("stroke") || "")), chartText);
+check("the chart line uses the theme colour (currentColor), not a fixed hue", (await page.$eval("#topcard .chart-block path", (e) => e.getAttribute("stroke"))) === "currentColor");
 const css = (sel, prop) => page.$eval(sel, (e, pr) => getComputedStyle(e)[pr], prop);
 check("palette: page background #F5F5F7", (await css("body", "backgroundColor")) === "rgb(245, 245, 247)");
 check("palette: card #FFFFFF and text #1D1D1F", (await css("#topcard", "backgroundColor")) === "rgb(255, 255, 255)" && (await css("#topcard", "color")) === "rgb(29, 29, 31)");
@@ -231,6 +249,7 @@ const oc = await onchain(marketQ3);
 check("Confirm signs and stakes 0.25 SOL on NO on-chain", oc.no === 250_000_000n && oc.yes === 0n, `no=${oc.no}`);
 const vaultBal = await conn.getTokenAccountBalance(pda([Buffer.from("vault"), marketQ3.toBuffer()]));
 check("the SOL sits in the market vault (wSOL)", vaultBal.value.amount === "250000000", vaultBal.value.amount);
+await page.waitForFunction(() => /Your balance: 4\.7/.test(document.getElementById("balance")?.textContent || ""), { timeout: 15000 });
 const hdr = await page.$eval("#balance", (e) => e.textContent);
 check("header balance dropped by about the stake", /Your balance: 4\.7/.test(hdr), hdr);
 await sleep(500);
@@ -251,6 +270,18 @@ check("Skip button skips", (await topQ(page)) === plain[0]);
 await page.click("#tab-markets");
 const listHtml = await page.$eval("#list", (e) => e.innerText);
 check("Markets tab still lists every market with stake buttons", /Stake YES/.test(listHtml) && /Stake NO/.test(listHtml) && listHtml.includes(plain[2]) && /Your stake: ✕ NO 0\.25/.test(listHtml));
+await page.waitForSelector("#list .chart-block.lg svg path", { timeout: 10000 });
+const listCharts = await page.evaluate(() => {
+  const cards = [...document.querySelectorAll("#list .market")];
+  return cards.map((card) => ({
+    q: (card.querySelector("h3")?.innerText || "").replace(/\s+/g, " ").trim(),
+    hasLg: !!card.querySelector(".chart-block.lg"),
+    readout: card.querySelector(".chart-readout")?.textContent || "",
+  }));
+});
+const withChart = listCharts.filter((x) => x.hasLg);
+const without = listCharts.filter((x) => !x.hasLg);
+check("Markets tab shows a larger 7-day chart only on coin markets", withChart.length >= 1 && withChart.every((x) => /Bitcoin|Solana|BTC|SOL|Ethereum|ETH/i.test(x.q) && /7 days/.test(x.readout)) && without.length >= 1 && without.every((x) => !/Bitcoin|Solana|\bBTC\b|\bSOL\b/i.test(x.q)), JSON.stringify(listCharts));
 check("Markets tab names the resolver, says they can have a stake, and says you are trusting them", /Resolver: /.test(listHtml) && /the market creator/.test(listHtml) && /can also have a stake/.test(listHtml) && /You are trusting them to report the result honestly\./.test(listHtml));
 // Fee reserve: an amount that fits the wallet but not the 0.01 SOL keep-back must be refused.
 const mkStake = await page.$eval("button[data-act=stake]", (b) => b.dataset.m);
@@ -276,6 +307,8 @@ await page.click('#create button[type="submit"]');
 await page.waitForFunction(() => /Create market done/.test(document.getElementById("toasts").innerText), { timeout: 30000 });
 const all = await prog.account.market.all();
 check("creating from an example stores the tagged question on-chain", all.some((m) => m.account.question === tagged("US", EXAMPLES[Number(usOpt.v)].q)));
+// Wait until the create form has been cleared, then type a too-long question.
+await page.waitForFunction(() => document.getElementById("question").value === "", { timeout: 10000 });
 // UTF-8 byte limit: 70 × "é" plus the [US] tag is 145 bytes and must be refused before it is sent.
 await page.$eval("#question", (e) => { e.value = "é".repeat(70); e.dispatchEvent(new Event("input", { bubbles: true })); });
 const qlen = await page.$eval("#qlen", (e) => e.textContent);

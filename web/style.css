@@ -447,6 +447,18 @@ button.confirm { background: var(--text); border-color: var(--text); color: var(
   color: var(--ink);
 }
 
+
+/* 7-day price chart: the line uses the theme text colour (charcoal in Graphite).
+   The readout carries the price and up/down in words, so it never relies on colour. */
+.price-chart { margin: .55rem 0 0; }
+.chart-block { margin: 0; color: var(--text); }
+.chart-readout { margin: 0 0 .35rem; font-size: .88rem; font-weight: 600; letter-spacing: -.01em; }
+.chart-block svg { display: block; width: 100%; height: 48px; }
+.chart-block.lg { margin-top: .15rem; }
+.chart-block.lg .chart-readout { font-size: 1rem; }
+.chart-block.lg svg { height: 112px; }
+.swipe-card .price-chart { margin-top: .2rem; }
+
 /* ---------- category chip (a word, so it never relies on colour) ---------- */
 .cat {
   display: inline-block;
