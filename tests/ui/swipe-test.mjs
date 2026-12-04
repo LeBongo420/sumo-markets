@@ -144,7 +144,7 @@ check("the page is branded Hunch", (await page.$eval("h1", (e) => e.textContent.
 const css = (sel, prop) => page.$eval(sel, (e, pr) => getComputedStyle(e)[pr], prop);
 check("palette: page background #F5F5F7", (await css("body", "backgroundColor")) === "rgb(245, 245, 247)");
 check("palette: card #FFFFFF and text #1D1D1F", (await css("#topcard", "backgroundColor")) === "rgb(255, 255, 255)" && (await css("#topcard", "color")) === "rgb(29, 29, 31)");
-check("palette: NO and YES are white circles with rust and blue icons", (await css('[data-swipe="no"]', "backgroundColor")) === "rgb(255, 255, 255)" && (await css('[data-swipe="no"]', "color")) === "rgb(154, 52, 18)" && (await css('[data-swipe="yes"]', "backgroundColor")) === "rgb(255, 255, 255)" && (await css('[data-swipe="yes"]', "color")) === "rgb(0, 113, 227)");
+check("palette: NO and YES are white circles with taupe and charcoal icons", (await css('[data-swipe="no"]', "backgroundColor")) === "rgb(255, 255, 255)" && (await css('[data-swipe="no"]', "color")) === "rgb(107, 83, 72)" && (await css('[data-swipe="yes"]', "backgroundColor")) === "rgb(255, 255, 255)" && (await css('[data-swipe="yes"]', "color")) === "rgb(44, 44, 46)");
 const btnShape = await page.evaluate(() => {
   const no = document.querySelector('[data-swipe="no"]').getBoundingClientRect();
   const yes = document.querySelector('[data-swipe="yes"]').getBoundingClientRect();
@@ -206,7 +206,7 @@ const chips = await page.$$eval("#sheet-chips .chip", (els) => els.map((e) => ({
 check("chips 10, 50, 100 and Max are there and enabled", chips.length === 4 && chips.every((c) => !c.d) && chips[0].t === "0.01" && chips[3].t.startsWith("Max"), JSON.stringify(chips.map((c) => c.t)));
 await page.click("#sheet-chips .chip:nth-child(1)");
 check("clicking the 0.01 chip fills the amount", (await page.$eval("#sheet-custom", (e) => e.value)) === "0.01");
-check("palette: Confirm button takes the YES colour on a YES stake", (await css("#sheet-confirm", "backgroundColor")) === "rgb(0, 113, 227)");
+check("palette: Confirm button takes the YES colour on a YES stake", (await css("#sheet-confirm", "backgroundColor")) === "rgb(44, 44, 46)");
 await page.screenshot({ path: `${OUT}/05-desktop-stake-sheet-yes.png` });
 await page.click("#sheet-cancel");
 await waitSheet(page, false); await sleep(400);
@@ -223,7 +223,7 @@ await page.$eval("#sheet-custom", (e) => (e.value = "")); await page.type("#shee
 check("more than the balance is refused", /more than your balance/.test(await page.$eval("#sheet-error", (e) => e.textContent)) && (await page.$eval("#sheet-confirm", (e) => e.disabled)));
 await page.$eval("#sheet-custom", (e) => (e.value = "")); await page.type("#sheet-custom", "0.25");
 check("valid amount enables Confirm and shows a payout preview", !(await page.$eval("#sheet-confirm", (e) => e.disabled)) && /about/.test(await page.$eval("#sheet-preview", (e) => e.textContent)));
-check("palette: Confirm button takes the NO colour on a NO stake", (await css("#sheet-confirm", "backgroundColor")) === "rgb(154, 52, 18)");
+check("palette: Confirm button takes the NO colour on a NO stake", (await css("#sheet-confirm", "backgroundColor")) === "rgb(107, 83, 72)");
 await page.screenshot({ path: `${OUT}/06-desktop-stake-sheet-no.png` });
 await page.click("#sheet-confirm");
 await page.waitForFunction(() => /Stake NO done/.test(document.getElementById("toasts").innerText), { timeout: 30000 });

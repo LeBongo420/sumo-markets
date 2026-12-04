@@ -671,7 +671,7 @@ $("info").addEventListener("click", (ev) => { if (ev.target.id === "info") close
 $("question").addEventListener("input", updateQlen);
 const THEMES = ["sky", "graphite", "sand", "mist"];
 function applyTheme(name) {
-  const t = THEMES.includes(name) ? name : "sky";
+  const t = THEMES.includes(name) ? name : "graphite";
   document.documentElement.setAttribute("data-theme", t);
   document.querySelectorAll(".theme-opt").forEach((b) => {
     b.setAttribute("aria-pressed", b.dataset.theme === t ? "true" : "false");
@@ -679,7 +679,7 @@ function applyTheme(name) {
 }
 function initTheme() {
   const q = new URLSearchParams(location.search).get("theme");
-  applyTheme(q || "sky");
+  applyTheme(q || "graphite");
   document.querySelectorAll(".theme-opt").forEach((b) => {
     b.addEventListener("click", () => applyTheme(b.dataset.theme));
   });

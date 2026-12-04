@@ -23,8 +23,8 @@ Everything in this repository was written during the hackathon, starting 2 Decem
 - its tests (`tests/`, and Rust unit tests for the payout maths), plus a browser test of the swipe
   deck (`tests/ui/`);
 - the web app (`web/`), called **Hunch**: a swipe deck with Tinder-style Yes/No buttons, a stake pop-up, a market list, create (with example topics),
-  resolve and claim. Colours: background `#F5F5F7`, card `#FFFFFF`, text `#1D1D1F`, YES `#0071E3`,
-  NO `#9A3412`, skip `#6E6E73`.
+  resolve and claim. Colours (Graphite, the default): background `#F5F5F7`, card `#FFFFFF`, text `#1D1D1F`, YES `#2C2C2E`,
+  NO `#6B5348`, skip `#6E6E73`.
 
 The same author also made the free-to-mine **$SUMO** test token ([sumofrog](https://github.com/LeBongo420/sumofrog)),
 which existed before the hackathon. It isn't used for staking here: the program takes any SPL token,

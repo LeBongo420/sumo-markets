@@ -1,25 +1,7 @@
-/* Light, Apple-like palettes. Switch with html[data-theme=...]. Sky is the default.
+/* Light, Apple-like palettes. Switch with html[data-theme=...]. Graphite is the default.
    YES / NO / skip also use words, tick / cross / arrow icons, position, and solid /
    hatched / dotted treatments, so they never rely on colour alone. */
 :root,
-[data-theme="sky"] {
-  --bg: #F5F5F7;
-  --card: #FFFFFF;
-  --text: #1D1D1F;
-  --muted: #515154;
-  --line: #D2D2D7;
-  --raised: #E8E8ED;
-  --ink: #FFFFFF;
-  --yes: #0071E3;
-  --no: #9A3412;
-  --skip: #6E6E73;
-  --err: #B91C1C;
-  --shadow: 0 1px 2px rgba(0,0,0,.04), 0 12px 32px rgba(0,0,0,.08);
-  --shadow-sm: 0 1px 2px rgba(0,0,0,.05), 0 4px 14px rgba(0,0,0,.06);
-  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI", system-ui, sans-serif;
-  --ease: cubic-bezier(0.22, 1, 0.36, 1);
-}
-/* Nearly monochrome: charcoal tick, warm taupe cross. */
 [data-theme="graphite"] {
   --bg: #F5F5F7;
   --card: #FFFFFF;
@@ -32,6 +14,24 @@
   --no: #6B5348;
   --skip: #6E6E73;
   --err: #7A3E38;
+  --shadow: 0 1px 2px rgba(0,0,0,.04), 0 12px 32px rgba(0,0,0,.08);
+  --shadow-sm: 0 1px 2px rgba(0,0,0,.05), 0 4px 14px rgba(0,0,0,.06);
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI", system-ui, sans-serif;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+/* Apple light grey with system blue and rust. */
+[data-theme="sky"] {
+  --bg: #F5F5F7;
+  --card: #FFFFFF;
+  --text: #1D1D1F;
+  --muted: #515154;
+  --line: #D2D2D7;
+  --raised: #E8E8ED;
+  --ink: #FFFFFF;
+  --yes: #0071E3;
+  --no: #9A3412;
+  --skip: #6E6E73;
+  --err: #B91C1C;
 }
 /* Warm paper, sage tick, terracotta cross. */
 [data-theme="sand"] {
