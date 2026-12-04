@@ -639,7 +639,9 @@ function openInfo() {
   $("info-card").focus();
 }
 function closeInfo() {
-  if (!$("info").hidden) $("info").hidden = true;
+  if ($("info").hidden) return;
+  $("info").hidden = true;
+  $("info-open").focus();
 }
 document.addEventListener("keydown", (ev) => {
   if (!$("info").hidden) {

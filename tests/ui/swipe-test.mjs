@@ -113,12 +113,22 @@ const sidesLayout = (p) => p.evaluate(() => {
   const pools = [...document.querySelectorAll("#topcard .pools span")].map((s) => s.textContent.trim());
   return { noBtn, yesBtn, skipBtn, stampNo, stampYes, bar, n, pools };
 });
-const sidesOk = (s) => s.noBtn && s.yesBtn && s.stampNo && s.stampYes && s.bar && s.n
+const sidesOk = (s) => s.noBtn && s.yesBtn && s.bar && s.n
   && s.noBtn.left < s.yesBtn.left
   && s.skipBtn && s.noBtn.left < s.skipBtn.left && s.skipBtn.left < s.yesBtn.left
-  && s.stampNo.left < s.stampYes.left
   && s.n.left <= s.bar.left + 1
   && /NO/.test(s.pools[0] || "") && /YES/.test(s.pools[s.pools.length - 1] || "");
+// During a drag, the stamp must stay inside the viewport (on a phone the leading edge goes off-screen).
+const stampOnScreen = (p, n) => p.evaluate((name) => {
+  const e = document.querySelector(`#topcard .stamp.${name}`);
+  const r = e.getBoundingClientRect();
+  const vw = window.innerWidth, vh = window.innerHeight;
+  return {
+    ok: Number(e.style.opacity || 0) > 0.8 && r.width > 1 && r.height > 1
+      && r.left >= -0.5 && r.right <= vw + 0.5 && r.top >= -0.5 && r.bottom <= vh + 0.5,
+    left: r.left, right: r.right, top: r.top, bottom: r.bottom, vw, vh, opacity: Number(e.style.opacity || 0),
+  };
+}, n);
 const onchain = async (m) => { const a = await prog.account.market.fetch(m); return { yes: BigInt("0x" + a.yesTotal.toString(16)), no: BigInt("0x" + a.noTotal.toString(16)) }; };
 
 // ================= DESKTOP: mouse, keyboard, buttons =================
@@ -147,9 +157,10 @@ check("NO controls and colour sit left of YES on desktop", sidesOk(deskSides), J
 await page.click("#info-open");
 await page.waitForFunction(() => !document.getElementById("info").hidden);
 const infoText = await page.$eval("#info-card", (e) => e.innerText);
-check("info panel holds the devnet note and how it works", /devnet SOL/.test(infoText) && /no monetary value/.test(infoText) && /How it works/.test(infoText));
+check("info panel holds the devnet note, how it works, and the resolver trust line", /devnet SOL/.test(infoText) && /no monetary value/.test(infoText) && /How it works/.test(infoText) && /You are trusting them to report the result honestly\./.test(infoText));
 await page.click("#info-close");
 await page.waitForFunction(() => document.getElementById("info").hidden);
+check("closing About Hunch returns focus to the info button", await page.evaluate(() => document.activeElement && document.activeElement.id === "info-open"));
 await page.screenshot({ path: `${OUT}/01-desktop-card.png` });
 
 // no wallet yet: swipe right should connect then open the sheet
@@ -296,6 +307,8 @@ await page.screenshot({ path: `${OUT}/08-mobile-card.png` });
 const q0 = await topQ(page);
 await touchDrag(110, 6, true);
 check("touch drag right shows YES stamp (no page scroll stealing it)", (await stampOpacity(page, "yes")) > 0.8);
+const yesStampVis = await stampOnScreen(page, "yes");
+check("YES stamp stays on a 390px screen while dragging right", yesStampVis.ok, JSON.stringify(yesStampVis));
 await page.screenshot({ path: `${OUT}/09-mobile-drag-yes.png` });
 await touch("touchEnd"); await waitSheet(page, true);
 check("touch swipe right opens the YES stake sheet", /Stake on YES/.test(await page.$eval("#sheet-title", (e) => e.textContent)));
@@ -308,6 +321,8 @@ await page.tap("#sheet-cancel"); await waitSheet(page, false); await sleep(400);
 check("touch Cancel returns to the same card", (await topQ(page)) === q0);
 await touchDrag(-110, 6, true);
 check("touch drag left shows NO stamp", (await stampOpacity(page, "no")) > 0.8);
+const noStampVis = await stampOnScreen(page, "no");
+check("NO stamp stays on a 390px screen while dragging left", noStampVis.ok, JSON.stringify(noStampVis));
 await page.screenshot({ path: `${OUT}/11-mobile-drag-no.png` });
 await touch("touchEnd"); await waitSheet(page, true);
 check("touch swipe left opens the NO sheet", /Stake on NO/.test(await page.$eval("#sheet-title", (e) => e.textContent)));

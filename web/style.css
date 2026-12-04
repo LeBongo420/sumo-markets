@@ -249,9 +249,10 @@ a { color: var(--yes); text-decoration: underline; text-underline-offset: 2px; }
   background: rgba(255,255,255,.96);
   box-shadow: var(--shadow-sm);
 }
-/* Stamps sit on the matching swipe side: ✕ No on the left, ✓ Yes on the right. */
-.stamp.no { top: 1rem; left: 1rem; color: var(--no); border: 3px solid var(--no); transform: rotate(-12deg); }
-.stamp.yes { top: 1rem; right: 1rem; color: var(--yes); border: 3px solid var(--yes); transform: rotate(12deg); }
+/* Stamps sit on the edge that stays on a phone screen during the drag:
+   ✓ Yes on the left when swiping right, ✕ No on the right when swiping left. */
+.stamp.yes { top: 1rem; left: 1rem; color: var(--yes); border: 3px solid var(--yes); transform: rotate(-12deg); }
+.stamp.no { top: 1rem; right: 1rem; color: var(--no); border: 3px solid var(--no); transform: rotate(12deg); }
 .stamp.skip { top: 1rem; left: 50%; margin-left: -1.6rem; color: var(--text); border: 3px dotted var(--skip); font-size: 2.4rem; }
 .deck-count { margin: 1.1rem 0 0; }
 .deck-buttons {
