@@ -1,7 +1,7 @@
-# SUMO Markets
+# Hunch
 
 **Swipe-to-bet YES/NO prediction markets on Solana, staked in devnet SOL.**
-Swipe through open questions like a card deck: right for ▲ YES, left for ▼ NO, up to skip. After a
+Swipe through open questions like a card deck: right or ✓ for Yes, left or ✕ for No, up to skip. After a
 swipe you choose how much SOL to stake. A named resolver posts the result, and winners split the whole
 pot in proportion to what they staked. If nobody posts a result in time, everyone gets their stake back
 automatically.
@@ -22,9 +22,9 @@ Everything in this repository was written during the hackathon, starting 2 Decem
   plus the refund path for markets nobody resolves;
 - its tests (`tests/`, and Rust unit tests for the payout maths), plus a browser test of the swipe
   deck (`tests/ui/`);
-- the web app (`web/`): a swipe deck with a stake pop-up, a market list, create (with example topics),
-  resolve and claim. Colours: background `#0F172A`, card `#1E293B`, text `#F8FAFC`, YES `#38BDF8`,
-  NO `#FBBF24`, skip `#94A3B8`.
+- the web app (`web/`), called **Hunch**: a swipe deck with Tinder-style Yes/No buttons, a stake pop-up, a market list, create (with example topics),
+  resolve and claim. Colours: background `#F5F5F7`, card `#FFFFFF`, text `#1D1D1F`, YES `#0071E3`,
+  NO `#9A3412`, skip `#6E6E73`.
 
 The same author also made the free-to-mine **$SUMO** test token ([sumofrog](https://github.com/LeBongo420/sumofrog)),
 which existed before the hackathon. It isn't used for staking here: the program takes any SPL token,
@@ -43,10 +43,10 @@ and the live app stakes devnet SOL. This project doesn't touch the sumofrog prog
    deck shows it as a word chip: World, US, Crypto, Markets or Other.
 3. **Swipe and stake.** The Swipe tab shows one open market at a time: question, close time, YES/NO split
    and pot. Drag the card (mouse or touch), press the buttons, or use the arrow keys:
-   **right = YES, left = NO, up = skip** (skipped markets come back at the end of the deck).
+   **right or ✓ = Yes, left or ✕ = No, up or ↑ = skip** (skipped markets come back at the end of the deck).
    After a left or right swipe a pop-up asks how much to stake, with quick amounts (0.01, 0.05, 0.1,
    Max), a custom amount, your balance, **Confirm** (your wallet signs on devnet) and **Cancel** (back
-   to the same card). The card shows a labelled stamp while you drag (▲ YES, ▼ NO, SKIP), and each one
+   to the same card). The card shows a large tick or cross stamp on the matching side while you drag, and each one
    has its own border style, so it doesn't depend on colour alone.
 4. **Resolve.** After close and before the resolve-by deadline, only the resolver can post
    YES, NO or Void (Markets tab).

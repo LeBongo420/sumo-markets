@@ -1,4 +1,4 @@
-// SUMO Markets web page: connect a devnet wallet, list markets, stake, resolve, claim.
+// Hunch web page: connect a devnet wallet, list markets, stake, resolve, claim.
 // Devnet only. Stakes are devnet SOL (wrapped as wSOL inside each transaction), which has no monetary value.
 import { AnchorProvider, BN, Program } from "@coral-xyz/anchor";
 import { Connection, PublicKey } from "@solana/web3.js";
@@ -227,13 +227,13 @@ function card(m) {
   if (wallet && st.key === "open") {
     actions += `<div class="row">
       <input id="amt-${k}" inputmode="decimal" placeholder="Amount in ${CFG.symbol}" aria-label="Stake amount">
-      <button class="yes" data-act="stake" data-side="1" data-m="${k}">▲ Stake YES</button>
-      <button class="no" data-act="stake" data-side="2" data-m="${k}">▼ Stake NO</button></div>`;
+      <button class="no" data-act="stake" data-side="2" data-m="${k}">✕ Stake NO</button>
+      <button class="yes" data-act="stake" data-side="1" data-m="${k}">✓ Stake YES</button></div>`;
   }
   if (isResolver && st.key === "awaiting") {
     actions += `<div class="row resolver"><span>You're the resolver. Result:</span>
-      <button class="yes" data-act="resolve" data-o="1" data-m="${k}">▲ YES won</button>
-      <button class="no" data-act="resolve" data-o="2" data-m="${k}">▼ NO won</button>
+      <button class="no" data-act="resolve" data-o="2" data-m="${k}">✕ NO won</button>
+      <button class="yes" data-act="resolve" data-o="1" data-m="${k}">✓ YES won</button>
       <button data-act="resolve" data-o="3" data-m="${k}">Void (refund all)</button></div>`;
   }
   if (wallet && due > 0n) {
@@ -242,8 +242,8 @@ function card(m) {
   let mine = "";
   if (p) {
     const parts = [];
-    if (big(p.yesAmount) > 0n) parts.push(`▲ YES ${fmt(big(p.yesAmount))}`);
-    if (big(p.noAmount) > 0n) parts.push(`▼ NO ${fmt(big(p.noAmount))}`);
+    if (big(p.noAmount) > 0n) parts.push(`✕ NO ${fmt(big(p.noAmount))}`);
+    if (big(p.yesAmount) > 0n) parts.push(`✓ YES ${fmt(big(p.yesAmount))}`);
     mine = `<p class="mine">Your stake: ${parts.join(" · ")}${p.claimed ? " · claimed ✓" : ""}</p>`;
     if (st.key === "open" && pot > 0n) {
       const ifYes = big(p.yesAmount) > 0n ? (big(p.yesAmount) * pot) / yes : 0n;
@@ -254,9 +254,9 @@ function card(m) {
   return `<article class="market ${st.key}">
     <h3>${qHtml(a.question).chip}${qHtml(a.question).text}</h3>
     <p class="status">${esc(st.label)}</p>
-    <div class="bar" role="img" aria-label="YES ${pct(yes, pot)} percent, NO ${pct(no, pot)} percent">
-      <div class="y" style="width:${pct(yes, pot)}%"></div></div>
-    <div class="pools"><span>▲ YES ${fmt(yes)} (${pct(yes, pot)}%)</span><span>Pot ${fmt(pot)} ${CFG.symbol}</span><span>▼ NO ${fmt(no)} (${pct(no, pot)}%)</span></div>
+    <div class="bar" role="img" aria-label="NO ${pct(no, pot)} percent on the left, YES ${pct(yes, pot)} percent on the right">
+      <div class="n" style="width:${pct(no, pot)}%"></div></div>
+    <div class="pools"><span>✕ NO ${fmt(no)} (${pct(no, pot)}%)</span><span>Pot ${fmt(pot)} ${CFG.symbol}</span><span>✓ YES ${fmt(yes)} (${pct(yes, pot)}%)</span></div>
     ${mine}${actions}
     <p class="muted small">Closes ${when(a.closeTs.toNumber())} · ${esc(resolverLine(m))} ·
       <a target="_blank" rel="noopener" href="https://explorer.solana.com/address/${k}?cluster=${CFG.cluster}">on-chain account</a></p>
@@ -419,20 +419,19 @@ function deckCardHtml(m, role) {
   const yes = big(a.yesTotal), no = big(a.noTotal), pot = yes + no;
   const p = positions.get(k);
   const mine = [];
-  if (p && big(p.yesAmount) > 0n) mine.push(`▲ YES ${fmt(big(p.yesAmount))}`);
-  if (p && big(p.noAmount) > 0n) mine.push(`▼ NO ${fmt(big(p.noAmount))}`);
+  if (p && big(p.noAmount) > 0n) mine.push(`✕ NO ${fmt(big(p.noAmount))}`);
+  if (p && big(p.yesAmount) > 0n) mine.push(`✓ YES ${fmt(big(p.yesAmount))}`);
   return `<article class="swipe-card ${role}" data-m="${k}" ${role === "top" ? 'id="topcard" tabindex="0" aria-label="Market card. Arrow right stakes YES, arrow left stakes NO, arrow up skips."' : 'aria-hidden="true"'}>
-    <div class="stamp yes" aria-hidden="true">▲ YES</div>
-    <div class="stamp no" aria-hidden="true">▼ NO</div>
-    <div class="stamp skip" aria-hidden="true">SKIP ↑</div>
+    <div class="stamp no" aria-hidden="true">✕</div>
+    <div class="stamp yes" aria-hidden="true">✓</div>
+    <div class="stamp skip" aria-hidden="true">↑</div>
     <p class="muted small">Closes in <strong class="closes" data-ts="${a.closeTs.toNumber()}">${until(a.closeTs.toNumber())}</strong> · ${esc(when(a.closeTs.toNumber()))}</p>
     <span class="cat">${esc(parseQuestion(a.question).cat)}</span>
     <h3 class="q">${esc(parseQuestion(a.question).text)}</h3>
-    <div class="bar" role="img" aria-label="YES ${pct(yes, pot)} percent, NO ${pct(no, pot)} percent"><div class="y" style="width:${pct(yes, pot)}%"></div></div>
-    <div class="pools"><span>▲ YES ${pct(yes, pot)}%</span><span>▼ NO ${pct(no, pot)}%</span></div>
-    <p class="pot">Pot: <strong>${fmt(pot)} ${CFG.symbol}</strong>${pot === 0n ? ' <span class="muted small">(no stakes yet, be the first)</span>' : ` <span class="muted small">(YES ${fmt(yes)} · NO ${fmt(no)})</span>`}</p>
+    <div class="bar" role="img" aria-label="NO ${pct(no, pot)} percent on the left, YES ${pct(yes, pot)} percent on the right"><div class="n" style="width:${pct(no, pot)}%"></div></div>
+    <div class="pools"><span>✕ NO ${pct(no, pot)}%</span><span>✓ YES ${pct(yes, pot)}%</span></div>
+    <p class="pot">Pot: <strong>${fmt(pot)} ${CFG.symbol}</strong></p>
     ${mine.length ? `<p class="mine">Your stake: ${mine.join(" · ")}</p>` : ""}
-    <p class="muted small resolver-line">${esc(resolverLine(m))}</p>
   </article>`;
 }
 function renderDeck() {
@@ -635,7 +634,18 @@ function fmtPlain(base) {
   const frac = (base % UNIT).toString().padStart(CFG.decimals, "0").replace(/0+$/, "");
   return (base / UNIT).toString() + (frac ? "." + frac : "");
 }
+function openInfo() {
+  $("info").hidden = false;
+  $("info-card").focus();
+}
+function closeInfo() {
+  if (!$("info").hidden) $("info").hidden = true;
+}
 document.addEventListener("keydown", (ev) => {
+  if (!$("info").hidden) {
+    if (ev.key === "Escape") closeInfo();
+    return;
+  }
   if (pendingStake) {
     if (ev.key === "Escape") cancelSheet();
     return;
@@ -653,7 +663,9 @@ $("sheet").addEventListener("click", (ev) => { if (ev.target.id === "sheet") can
 $("connect").addEventListener("click", () => (wallet ? disconnect() : connect().catch((e) => toast(friendlyError(e), "error"))));
 $("create").addEventListener("submit", doCreate);
 $("refresh").addEventListener("click", refresh);
-$("refresh2").addEventListener("click", refresh);
+$("info-open").addEventListener("click", openInfo);
+$("info-close").addEventListener("click", closeInfo);
+$("info").addEventListener("click", (ev) => { if (ev.target.id === "info") closeInfo(); });
 $("question").addEventListener("input", updateQlen);
 initExamples();
 setInterval(() => {

@@ -1,4 +1,4 @@
-# SUMO Markets: 3-minute demo script
+# Hunch: 3-minute demo script
 
 Read the **Say** lines out loud while you screen-record. **Do** lines are what to click or drag.
 Before you start: create 3 or 4 markets from the example topics (Create tab) so the deck has cards, with
@@ -15,8 +15,8 @@ minutes (and a second one that closes later). The first will be closed and ready
 
 **Do:** Show the Swipe tab with a card on screen.
 
-**Say:** "This is SUMO Markets: prediction markets on Solana that work like a dating app. Each card
-is a YES or NO question about what's happening in the world, in the US, and in the markets. You swipe right for yes, left for no, and up to skip. It runs on devnet, and
+**Say:** "This is Hunch: prediction markets on Solana that work like a dating app. Each card
+is a yes or no question about what's happening in the world, in the US, and in the markets. You swipe right for yes, left for no, and up to skip. It runs on devnet, and
 devnet SOL has no monetary value, so no real money is involved."
 
 ### 0:20 - 0:40 · Connect
@@ -39,13 +39,13 @@ their stake back automatically, so funds can't get stuck."
 
 ### 1:00 - 1:50 · Swipe and stake
 
-**Do:** Go back to **Swipe**. Slowly drag the card right a little to show the **▲ YES** stamp, then
-left to show **▼ NO**, then up to show **SKIP**. Let go so it snaps back. Now drag it right all the
+**Do:** Go back to **Swipe**. Slowly drag the card right a little to show the **✓** stamp, then
+left to show the **✕** stamp, then up to show **↑**. Let go so it snaps back. Now drag it right all the
 way. In the pop-up tap **0.05**, point at your balance, then **Confirm stake** and approve. Swipe the
 next card **up** to skip it. On the next card press **←** (NO), then **Cancel** to show it returns to
 the same card.
 
-**Say:** "The card shows what I'm about to do: a labelled YES, NO or SKIP, with a different border
+**Say:** "The card shows what I'm about to do: a tick for yes, a cross for no, or an arrow for skip, with a different border
 for each, so it doesn't rely on colour. When I swipe right, a pop-up asks how much to stake. I can
 tap a quick amount or type my own, and it shows my balance and what I'd win. I confirm, my wallet
 signs on devnet, and the SOL goes into a vault that the program controls, not a person. Swipe up
@@ -62,7 +62,7 @@ shows what each side would pay out right now."
 ### 2:20 - 2:50 · Resolve and claim
 
 **Do:** In the **Markets** tab, find the market that has already closed. As the resolver, click
-**▲ YES won**, confirm, approve. Switch back to the YES wallet and click **Claim**, approve. Point at
+**✓ YES won**, confirm, approve. Switch back to the YES wallet and click **Claim**, approve. Point at
 the new balance and the Explorer link.
 
 **Say:** "Once staking closes, only the named resolver can post the result, and only before the
@@ -71,7 +71,7 @@ it pays out as plain SOL."
 
 ### 2:50 - 3:00 · Why it matters
 
-**Do:** Show the "How it works" box or the Explorer page.
+**Do:** Tap the **i** button next to Hunch, or show the Explorer page.
 
 **Say:** "It's four instructions in one Anchor program, with tests for payouts, rounding, refunds,
 real SOL, and the swipe gestures. Next steps would be oracle results and a dispute window. Thanks for

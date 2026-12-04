@@ -3,21 +3,31 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>SUMO Markets · devnet prediction markets</title>
+  <title>Hunch · Devnet prediction markets</title>
+  <meta name="description" content="Hunch: swipe Yes or No on Solana prediction markets. Devnet only. Devnet SOL has no monetary value.">
+  <meta property="og:title" content="Hunch">
+  <meta property="og:description" content="Swipe Yes or No on Solana prediction markets. Devnet only. Devnet SOL has no monetary value.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://lebongo420.github.io/sumo-markets/">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="Hunch">
+  <meta name="twitter:description" content="Swipe Yes or No on Solana prediction markets. Devnet only. Devnet SOL has no monetary value.">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header>
-    <div>
-      <h1>SUMO Markets</h1>
-      <p class="tag">Swipe right for YES, left for NO. Winners split the pot.</p>
+    <div class="brand">
+      <div class="brand-row">
+        <h1>Hunch</h1>
+        <button id="info-open" class="icon-btn" type="button" aria-label="About Hunch" aria-haspopup="dialog" aria-controls="info">i</button>
+      </div>
+      <p class="tag">Devnet only</p>
     </div>
     <div class="right">
       <button id="connect">Connect wallet</button>
       <p id="balance" class="small"></p>
     </div>
   </header>
-  <p class="banner">Solana <strong>devnet</strong> only. Stakes are <strong>devnet SOL</strong>, which has <strong>no monetary value</strong>. Set your wallet to Devnet. No real money is used anywhere.</p>
 
   <nav class="tabs" role="tablist" aria-label="Views">
     <button id="tab-swipe" role="tab" aria-selected="true" data-tab="swipe">Swipe</button>
@@ -29,15 +39,10 @@
     <section id="view-swipe" role="tabpanel" aria-labelledby="tab-swipe">
       <div id="deck-area"><p class="muted center">Loading markets from devnet…</p></div>
       <div id="deck-buttons" class="deck-buttons" hidden>
-        <button class="no big" data-swipe="no" aria-label="Swipe left: stake NO">◀ ▼ NO</button>
-        <button class="skip big" data-swipe="skip" aria-label="Swipe up: skip this market">▲ Skip</button>
-        <button class="yes big" data-swipe="yes" aria-label="Swipe right: stake YES">YES ▲ ▶</button>
+        <button class="no big" data-swipe="no" aria-label="No">✕</button>
+        <button class="skip big" data-swipe="skip" aria-label="Skip">↑</button>
+        <button class="yes big" data-swipe="yes" aria-label="Yes">✓</button>
       </div>
-      <p class="muted small center hint">
-        <span class="hint-lead">Drag the card, or use the buttons or the arrow keys</span>
-        <span class="hint-keys"><span class="hint-key">← NO</span><span class="hint-key">→ YES</span><span class="hint-key">↑ skip</span></span>
-        <span class="hint-tail">After a left or right swipe you choose how much to stake.</span>
-      </p>
     </section>
 
     <section id="view-markets" role="tabpanel" aria-labelledby="tab-markets" hidden>
@@ -73,16 +78,6 @@
         </form>
       </div>
     </section>
-
-    <section class="card how">
-      <h2>How it works</h2>
-      <ol>
-        <li>Anyone creates a YES/NO question with a close time and a resolver.</li>
-        <li>Swipe through open markets: right = ▲ YES, left = ▼ NO, up = skip. Pick an amount of devnet SOL and confirm in your wallet. Stakes sit in a vault the program controls, not a person.</li>
-        <li>The resolver posts the result. Winners claim the whole pot, split by how much they staked (claim in the Markets tab).</li>
-        <li>If no result is posted in time, or the market is voided, everyone gets their stake back.</li>
-      </ol>
-    </section>
   </main>
 
   <div id="sheet" class="sheet" hidden>
@@ -103,9 +98,23 @@
       <p class="muted small">Your wallet will ask you to sign on devnet. Devnet SOL only, no real money.</p>
     </div>
   </div>
+  <div id="info" class="sheet" hidden>
+    <div id="info-card" class="sheet-card" role="dialog" aria-modal="true" aria-labelledby="info-title" tabindex="-1">
+      <h2 id="info-title">About Hunch</h2>
+      <p>Devnet only. Stakes are <strong>devnet SOL</strong>, which has <strong>no monetary value</strong>. Set your wallet to Devnet. No real money is used anywhere.</p>
+      <h3>How it works</h3>
+      <ol class="how-list">
+        <li>Anyone creates a Yes/No question with a close time and a resolver.</li>
+        <li>Swipe or tap: right or ✓ for Yes, left or ✕ for No, up or ↑ to skip. Choose an amount of devnet SOL and confirm in your wallet. Stakes sit in a vault the program controls, not a person.</li>
+        <li>The resolver posts the result. Winners claim the pot in the Markets tab, split by how much they staked.</li>
+        <li>If no result is posted in time, or the market is voided, everyone gets their stake back.</li>
+      </ol>
+      <div class="row sheet-actions">
+        <button id="info-close" type="button">Close</button>
+      </div>
+    </div>
+  </div>
   <div id="toasts" aria-live="polite"></div>
-  <footer class="muted small">Built for the Solana Perps &amp; Prediction Markets hackathon · Devnet only · Devnet SOL has no monetary value<br>
-    <button id="refresh2" class="ghost small" type="button">↻ Refresh markets</button></footer>
   <script src="config.js"></script>
   <script src="app.js"></script>
 </body>

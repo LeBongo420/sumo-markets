@@ -95,6 +95,30 @@ const waitTop = (p, q) => p.waitForFunction((s) => document.querySelector("#topc
 const waitSheet = (p, open = true) => p.waitForFunction((o) => !document.getElementById("sheet").hidden === o, { timeout: 15000 }, open);
 const stampOpacity = (p, n) => p.$eval(`#topcard .stamp.${n}`, (e) => Number(e.style.opacity || 0));
 const cardBox = async (p) => { const b = await p.$eval("#topcard", (e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; }); return b; };
+// NO colour/controls must sit to the left of YES, matching left=NO and right=YES.
+const sidesLayout = (p) => p.evaluate(() => {
+  const box = (sel) => {
+    const e = document.querySelector(sel);
+    if (!e) return null;
+    const r = e.getBoundingClientRect();
+    return { left: r.left, right: r.right, width: r.width, height: r.height, text: (e.textContent || "").trim() };
+  };
+  const noBtn = box('[data-swipe="no"]');
+  const yesBtn = box('[data-swipe="yes"]');
+  const skipBtn = box('[data-swipe="skip"]');
+  const stampNo = box("#topcard .stamp.no");
+  const stampYes = box("#topcard .stamp.yes");
+  const bar = box("#topcard .bar");
+  const n = box("#topcard .bar .n");
+  const pools = [...document.querySelectorAll("#topcard .pools span")].map((s) => s.textContent.trim());
+  return { noBtn, yesBtn, skipBtn, stampNo, stampYes, bar, n, pools };
+});
+const sidesOk = (s) => s.noBtn && s.yesBtn && s.stampNo && s.stampYes && s.bar && s.n
+  && s.noBtn.left < s.yesBtn.left
+  && s.skipBtn && s.noBtn.left < s.skipBtn.left && s.skipBtn.left < s.yesBtn.left
+  && s.stampNo.left < s.stampYes.left
+  && s.n.left <= s.bar.left + 1
+  && /NO/.test(s.pools[0] || "") && /YES/.test(s.pools[s.pools.length - 1] || "");
 const onchain = async (m) => { const a = await prog.account.market.fetch(m); return { yes: BigInt("0x" + a.yesTotal.toString(16)), no: BigInt("0x" + a.noTotal.toString(16)) }; };
 
 // ================= DESKTOP: mouse, keyboard, buttons =================
@@ -105,12 +129,27 @@ check("deck count says 3 open markets", /3 open markets/.test(await page.$eval("
 const cardText = await page.$eval("#topcard", (e) => e.innerText);
 check("card shows close time, split and pot", /Closes in/.test(cardText) && /YES/.test(cardText) && /NO/.test(cardText) && /Pot:/.test(cardText));
 check("card has a category chip with a word label (Crypto)", (await page.$eval("#topcard .cat", (e) => e.textContent)) === "Crypto");
-check("card names the resolver as the creator, says they can have a stake, and says you are trusting them", /Resolver: /.test(cardText) && /the market creator/.test(cardText) && /can also have a stake/.test(cardText) && /You are trusting them to report the result honestly\./.test(cardText));
+check("swipe card keeps the question, close time and pot, and does not show the resolver trust line", /Closes in/.test(cardText) && /Pot:/.test(cardText) && !/You are trusting them to report the result honestly\./.test(cardText) && !/Resolver:/.test(cardText));
+check("the page is branded Hunch", (await page.$eval("h1", (e) => e.textContent.trim())) === "Hunch" && /Hunch/.test(await page.title()));
 const css = (sel, prop) => page.$eval(sel, (e, pr) => getComputedStyle(e)[pr], prop);
 check("palette: page background #F5F5F7", (await css("body", "backgroundColor")) === "rgb(245, 245, 247)");
 check("palette: card #FFFFFF and text #1D1D1F", (await css("#topcard", "backgroundColor")) === "rgb(255, 255, 255)" && (await css("#topcard", "color")) === "rgb(29, 29, 31)");
-check("palette: YES button #0071E3, NO button #9A3412", (await css('[data-swipe="yes"]', "backgroundColor")) === "rgb(0, 113, 227)" && (await css('[data-swipe="no"]', "backgroundColor")) === "rgb(154, 52, 18)");
-check("palette: Skip button border #6E6E73 (dotted)", (await css('[data-swipe="skip"]', "borderTopColor")) === "rgb(110, 110, 115)" && (await css('[data-swipe="skip"]', "borderTopStyle")) === "dotted");
+check("palette: NO and YES are white circles with rust and blue icons", (await css('[data-swipe="no"]', "backgroundColor")) === "rgb(255, 255, 255)" && (await css('[data-swipe="no"]', "color")) === "rgb(154, 52, 18)" && (await css('[data-swipe="yes"]', "backgroundColor")) === "rgb(255, 255, 255)" && (await css('[data-swipe="yes"]', "color")) === "rgb(0, 113, 227)");
+const btnShape = await page.evaluate(() => {
+  const no = document.querySelector('[data-swipe="no"]').getBoundingClientRect();
+  const yes = document.querySelector('[data-swipe="yes"]').getBoundingClientRect();
+  const skip = document.querySelector('[data-swipe="skip"]').getBoundingClientRect();
+  return { noRound: Math.abs(no.width - no.height) < 1, yesRound: Math.abs(yes.width - yes.height) < 1, skipSmaller: skip.width < no.width - 4, labels: [document.querySelector('[data-swipe="no"]').getAttribute("aria-label"), document.querySelector('[data-swipe="skip"]').getAttribute("aria-label"), document.querySelector('[data-swipe="yes"]').getAttribute("aria-label")] };
+});
+check("NO and YES are equal round buttons, Skip is smaller, with No/Skip/Yes labels", btnShape.noRound && btnShape.yesRound && btnShape.skipSmaller && btnShape.labels[0] === "No" && btnShape.labels[1] === "Skip" && btnShape.labels[2] === "Yes", JSON.stringify(btnShape));
+const deskSides = await sidesLayout(page);
+check("NO controls and colour sit left of YES on desktop", sidesOk(deskSides), JSON.stringify(deskSides));
+await page.click("#info-open");
+await page.waitForFunction(() => !document.getElementById("info").hidden);
+const infoText = await page.$eval("#info-card", (e) => e.innerText);
+check("info panel holds the devnet note and how it works", /devnet SOL/.test(infoText) && /no monetary value/.test(infoText) && /How it works/.test(infoText));
+await page.click("#info-close");
+await page.waitForFunction(() => document.getElementById("info").hidden);
 await page.screenshot({ path: `${OUT}/01-desktop-card.png` });
 
 // no wallet yet: swipe right should connect then open the sheet
@@ -200,7 +239,7 @@ check("Skip button skips", (await topQ(page)) === plain[0]);
 // tabs keep the old features
 await page.click("#tab-markets");
 const listHtml = await page.$eval("#list", (e) => e.innerText);
-check("Markets tab still lists every market with stake buttons", /Stake YES/.test(listHtml) && /Stake NO/.test(listHtml) && listHtml.includes(plain[2]) && /Your stake: ▼ NO 0\.25/.test(listHtml));
+check("Markets tab still lists every market with stake buttons", /Stake YES/.test(listHtml) && /Stake NO/.test(listHtml) && listHtml.includes(plain[2]) && /Your stake: ✕ NO 0\.25/.test(listHtml));
 check("Markets tab names the resolver, says they can have a stake, and says you are trusting them", /Resolver: /.test(listHtml) && /the market creator/.test(listHtml) && /can also have a stake/.test(listHtml) && /You are trusting them to report the result honestly\./.test(listHtml));
 // Fee reserve: an amount that fits the wallet but not the 0.01 SOL keep-back must be refused.
 const mkStake = await page.$eval("button[data-act=stake]", (b) => b.dataset.m);
@@ -242,6 +281,8 @@ await page.close();
 page = await newPage({ mobile: true });
 await page.click("#connect"); await page.waitForFunction(() => /Your balance/.test(document.body.innerText));
 await page.waitForSelector("#topcard");
+const mobileSides = await sidesLayout(page);
+check("NO controls and colour sit left of YES at 390x844", sidesOk(mobileSides), JSON.stringify(mobileSides));
 const cdp = await page.createCDPSession();
 const touch = async (type, x, y) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y, id: 1 }] });
 async function touchDrag(dx, dy, hold = false) {
@@ -281,7 +322,7 @@ await page.close();
 // ================= MOBILE: a 140-byte question must not clip the close time or the trust line =================
 const longCat = "World";
 const longNeed = QUESTION_LIMIT - utf8Bytes(tagged(longCat, ""));
-const longSeed = "Will a 140-byte question keep the close time and the resolver trust line fully visible on a narrow phone, with no clipped text here?";
+const longSeed = "Will a 140-byte question keep the close time and the pot fully visible on a narrow phone, with no clipped text at all here now?";
 const longText = longSeed.length >= longNeed ? longSeed.slice(0, longNeed) : longSeed + " " + "x".repeat(longNeed - longSeed.length - 1);
 const longTagged = tagged(longCat, longText);
 check("long test question is exactly 140 bytes including the tag", utf8Bytes(longTagged) === QUESTION_LIMIT, String(utf8Bytes(longTagged)));
@@ -303,15 +344,15 @@ const fit = await page.evaluate(() => {
     };
   };
   const closes = [...card.querySelectorAll("p")].find((p) => /Closes in/.test(p.textContent));
-  const trust = card.querySelector(".resolver-line");
+  const pot = card.querySelector(".pot");
   return {
     closes: closes ? { ...box(closes), text: closes.textContent } : { ok: false, text: "" },
-    trust: trust ? { ...box(trust), text: trust.textContent } : { ok: false, text: "" },
+    pot: pot ? { ...box(pot), text: pot.textContent } : { ok: false, text: "" },
   };
 });
 check("on a 390x844 phone, Closes in is fully inside the card even with a 140-byte question", fit.closes.ok, JSON.stringify(fit.closes));
-check("on a 390x844 phone, the resolver trust line is fully inside the card even with a 140-byte question",
-  fit.trust.ok && /You are trusting them to report the result honestly\./.test(fit.trust.text), JSON.stringify(fit.trust));
+check("on a 390x844 phone, the pot is fully inside the card even with a 140-byte question",
+  fit.pot.ok && /Pot:/.test(fit.pot.text), JSON.stringify(fit.pot));
 await page.screenshot({ path: `${OUT}/20-mobile-long-question.png` });
 await page.close();
 
